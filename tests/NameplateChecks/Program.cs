@@ -47,7 +47,8 @@ static void CheckImage(HudAvatar image)
     if (image.Backgrounds.Length != 6 || image.Colors.Length != 24 || image.Rows.Length != 24 ||
         image.Rows.Any(rows => rows.Length != 6 || rows.Any(row => System.Text.Encoding.UTF8.GetByteCount(row) > 252 ||
             (row.Length > 0 && (!row.StartsWith(new string('\u00a0', HudAvatar.Margin), StringComparison.Ordinal) ||
-            row[HudAvatar.Margin..].Replace(HudAvatar.Blank, " ").Any(c => c is not (' ' or '█')))))))
+            row.Any(c => !HudAvatar.Glyphs.Contains(c)) ||
+            row[HudAvatar.Margin..].Sum(c => HudAvatar.Advance(HudAvatar.Glyphs.IndexOf(c))) > 288)))))
     {
         throw new Exception("Image exceeds v3 layout bounds.");
     }
@@ -71,7 +72,10 @@ viewer.SetKey(true, 33000);
 if (viewer.Refresh(1, false, 33500) || viewer.Page != 0 || viewer.Refresh(2, false, 34000))
     throw new Exception("Removed page or stale capture.");
 
-CheckImage(HudAvatar.Local(1));
+var portrait = HudAvatar.Local(1);
+CheckImage(portrait);
+if (!portrait.Rows.SelectMany(layer => layer).Any(row => row.Any(c => c is not ('\u00a0' or '█'))))
+    throw new Exception("Avatar lost subcell details.");
 using (var handler = new ProfileFixture())
 using (var http = new HttpClient(handler))
 {

@@ -6,5 +6,5 @@ namespace Sws2Cs2Match;
 /// </summary>
 internal static class VersionInfo
 {
-    public const string Version = "1.0.0-dev.9";
+    public const string Version = "1.0.0-dev.10";
 }

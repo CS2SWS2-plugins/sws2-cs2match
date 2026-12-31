@@ -11,15 +11,14 @@ internal sealed record HudProfile(string? Name, HudAvatar? Avatar);
 internal sealed record HudAvatar(string[] Colors, string[][] Rows, string[] Backgrounds)
 {
     private readonly record struct Rgb24(byte R, byte G, byte B);
-    private const int Columns = 24;
     private const int Height = 72;
     public const int Masks = 4;
     public const int Bands = 6;
     public const int Layers = Masks * Bands;
     private const int RowsPerBand = Height / (2 * Bands);
-    // In the v3 Panorama label a full block advances three non-breaking spaces.
-    // Use one glyph family and skip the variable-width quadrant fallback fonts.
-    internal const string Blank = "\u00a0\u00a0\u00a0";
+    // Advances in quarter-pixel units measured on the v3 Panorama preview.
+    internal const string Glyphs = "\u00a0▘▝▀▖▌▞▛▗▚▐▜▄▙▟█";
+    internal static int Advance(int bits) => bits switch { 0 => 4, 3 or 5 or 10 or 12 or 15 => 11, _ => 16 };
     internal const int Margin = 48;
 
     public static async Task<HudProfile> Load(HttpClient http, ulong steamId, string directory,
@@ -207,17 +206,22 @@ internal sealed record HudAvatar(string[] Colors, string[][] Rows, string[] Back
 
     private static HudAvatar Encode(Func<int, int, Rgb24> sample)
     {
-        // Each displayed cell is approximately 3:2. Average a 3x2 source area per cell.
-        var pixels = new Rgb24[Columns * Height / 2];
-        for (int y = 0; y < Height; y += 2)
+        var pixels = new Rgb24[Height * Height];
+        for (int y = 0; y < Height; y++)
+            for (int x = 0; x < Height; x++)
+                pixels[y * Height + x] = sample(x, y);
+
+        // Restore fine edges softened by area averaging before fitting the limited palette.
+        var source = (Rgb24[])pixels.Clone();
+        for (int y = 1; y < Height - 1; y++)
         {
-            for (int x = 0; x < Height; x += 3)
+            for (int x = 1; x < Height - 1; x++)
             {
-                var sum = Vector3.Zero;
-                for (int dy = 0; dy < 2; dy++)
-                    for (int dx = 0; dx < 3; dx++)
-                        sum += ToVector(sample(x + dx, y + dy));
-                pixels[y / 2 * Columns + x / 3] = ToColor(sum / 6);
+                int i = y * Height + x;
+                var center = ToVector(source[i]);
+                var neighbors = (ToVector(source[i - 1]) + ToVector(source[i + 1]) +
+                    ToVector(source[i - Height]) + ToVector(source[i + Height])) / 4;
+                pixels[i] = ToColor(center + Vector3.Clamp((center - neighbors) * 0.65f, new(-20), new(20)));
             }
         }
 
@@ -226,8 +230,8 @@ internal sealed record HudAvatar(string[] Colors, string[][] Rows, string[] Back
         var backgrounds = new string[Bands];
         for (var band = 0; band < Bands; band++)
         {
-            var start = band * RowsPerBand * Columns;
-            var region = pixels[start..(start + RowsPerBand * Columns)];
+            var start = band * RowsPerBand * 2 * Height;
+            var region = pixels[start..(start + RowsPerBand * 2 * Height)];
             var palette = FitColors(region);
             var shades = Composite(palette);
             var indices = region.Select(p => Coverage[Closest(p, shades)]).ToArray();
@@ -240,17 +244,56 @@ internal sealed record HudAvatar(string[] Colors, string[][] Rows, string[] Back
                 rows[layer] = new string[RowsPerBand];
                 for (var row = 0; row < RowsPerBand; row++)
                 {
-                    var cells = new System.Text.StringBuilder(120);
-                    cells.Append('\u00a0', Margin);
-                    for (var x = 0; x < Columns; x++)
-                    {
-                        cells.Append((indices[row * Columns + x] & flag) != 0 ? "█" : Blank);
-                    }
-                    rows[layer][row] = cells.ToString().TrimEnd('\u00a0');
+                    rows[layer][row] = EncodeRow(indices.AsSpan(row * 2 * Height, 2 * Height), flag);
                 }
             }
         }
         return new HudAvatar(colors, rows, backgrounds);
+    }
+
+    // Find the minimum-error line of variable-width glyphs for two scanlines.
+    // Every mask ends at the same coordinate, even when most of it is blank.
+    private static string EncodeRow(ReadOnlySpan<int> pixels, int flag)
+    {
+        const int width = Height * 4;
+        Span<int> top = stackalloc int[width + 1];
+        Span<int> bottom = stackalloc int[width + 1];
+        top[0] = bottom[0] = 0;
+        for (int x = 0; x < width; x++)
+        {
+            top[x + 1] = top[x] + ((pixels[x / 4] & flag) == 0 ? 0 : 1);
+            bottom[x + 1] = bottom[x] + ((pixels[Height + x / 4] & flag) == 0 ? 0 : 1);
+        }
+        if (top[width] + bottom[width] == 0) return "";
+
+        Span<int> cost = stackalloc int[width + 1];
+        Span<int> choice = stackalloc int[width];
+        cost.Fill(100000);
+        cost[width] = 0;
+        for (int x = width - 4; x >= 0; x--)
+        {
+            for (int bits = 0; bits < Glyphs.Length; bits++)
+            {
+                int end = x + Advance(bits);
+                if (end > width) continue;
+                int mid = (x + end) / 2;
+                int error = cost[end] + Errors(top, x, mid, bits & 1) + Errors(top, mid, end, bits & 2)
+                    + Errors(bottom, x, mid, bits & 4) + Errors(bottom, mid, end, bits & 8);
+                if (error >= cost[x]) continue;
+                cost[x] = error;
+                choice[x] = bits;
+            }
+        }
+        var line = new System.Text.StringBuilder(Margin + Height);
+        line.Append(Glyphs[0], Margin);
+        for (int x = 0; x < width; x += Advance(choice[x])) line.Append(Glyphs[choice[x]]);
+        return line.ToString().TrimEnd(Glyphs[0]);
+
+        static int Errors(ReadOnlySpan<int> prefix, int start, int end, int filled)
+        {
+            int count = prefix[end] - prefix[start];
+            return filled == 0 ? count : end - start - count;
+        }
     }
 
     private static string Hex(Rgb24 p) => $"{p.R:x2}{p.G:x2}{p.B:x2}";
