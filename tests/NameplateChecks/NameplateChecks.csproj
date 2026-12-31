@@ -6,7 +6,6 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
   <ItemGroup>
-    <Compile Include="../../src/Services/Avatar.cs" Link="Avatar.cs" />
-    <PackageReference Include="StbImageSharp" Version="2.30.15" />
+    <Compile Include="../../src/Services/NameplateLabel.cs" Link="NameplateLabel.cs" />
   </ItemGroup>
 </Project>

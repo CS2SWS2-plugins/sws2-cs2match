@@ -18,7 +18,6 @@
 
   <ItemGroup>
     <PackageReference Include="SwiftlyS2.CS2" Version="*" ExcludeAssets="runtime" PrivateAssets="all" />
-    <PackageReference Include="StbImageSharp" Version="2.30.15" />
     <!-- Avoid the vulnerable transitive MySqlConnector version in current SwiftlyS2 releases. -->
     <PackageReference Include="MySqlConnector" Version="2.6.2" ExcludeAssets="runtime" PrivateAssets="all" />
   </ItemGroup>

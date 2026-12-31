@@ -80,7 +80,7 @@ public partial class Sws2Cs2Match(ISwiftlyCore core) : BasePlugin(core)
             _plates?.Dispose();
             _plates = new Nameplates(Core, testMode: true);
             _plates.Start();
-            player.SendChat($"已开启离线测试，已创建 {_plates.Count} 个名牌（含真人）。存活的 Bot 将显示模拟头像和名称。");
+            player.SendChat($"已开启离线测试，已创建 {_plates.Count} 个名牌（含真人）。存活的 Bot 将显示游戏内名称。");
         }
         else
         {

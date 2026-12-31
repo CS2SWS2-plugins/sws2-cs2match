@@ -99,8 +99,8 @@ jobs:
           VERSION: ${{ needs.version.outputs.version }}
         run: dotnet build sws2-cs2match.csproj -c Release --no-restore -warnaserror -p:Version="${VERSION}"
 
-      - name: Check avatar rendering
-        run: dotnet run --project tests/AvatarChecks/AvatarChecks.csproj -c Release
+      - name: Check nameplate labels and player eligibility
+        run: dotnet run --project tests/NameplateChecks/NameplateChecks.csproj -c Release
 
       - name: Publish test package
         run: dotnet publish sws2-cs2match.csproj -c Release --no-restore --no-build

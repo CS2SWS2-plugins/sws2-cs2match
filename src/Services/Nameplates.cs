@@ -12,13 +12,7 @@ internal sealed class Nameplates(ISwiftlyCore core, bool testMode = false) : IDi
 
     public int Count => _plates.Count;
 
-    private readonly HttpClient _http = new(new HttpClientHandler { MaxConnectionsPerServer = 4 })
-    {
-        Timeout = TimeSpan.FromSeconds(10),
-        MaxResponseContentBufferSize = 512 * 1024
-    };
-    private readonly CancellationTokenSource _stop = new();
-    private readonly Dictionary<ulong, Task<SteamProfile?>> _avatars = [];
+    private const float Offset = 16f;
     private readonly Dictionary<int, Plate> _plates = [];
     private CancellationTokenSource? _timer;
 
@@ -28,92 +22,44 @@ internal sealed class Nameplates(ISwiftlyCore core, bool testMode = false) : IDi
         Refresh();
     }
 
-    private async Task<SteamProfile?> LoadAvatar(ulong id, CancellationToken token)
-    {
-        try
-        {
-            return await Avatar.FetchWithRetry(_http, id, token).ConfigureAwait(false);
-        }
-        catch (Exception ex)
-        {
-            if (!token.IsCancellationRequested)
-            {
-                core.Logger.LogWarning("Steam 资料加载失败，使用本地头像。SteamID {SteamId}，原因 {Reason}",
-                    id, ex is OperationCanceledException ? "请求超时" : ex.Message);
-            }
-            return null;
-        }
-    }
-
     private void Refresh()
     {
-        if (_stop.IsCancellationRequested)
+        if (_timer is null || _timer.IsCancellationRequested)
         {
             return;
         }
 
         var stale = _plates.Keys.ToHashSet();
-        var connected = new HashSet<ulong>();
         foreach (var player in core.PlayerManager.GetAllPlayers())
         {
-            if (!player.IsValid || !Avatar.IncludePlayer(TestMode, player.IsFakeClient, player.SteamID))
+            if (!player.IsValid || !NameplateLabel.IncludePlayer(TestMode, player.IsFakeClient, player.SteamID))
             {
                 continue;
             }
 
-            ulong id = player.SteamID;
-            connected.Add(id);
             if (!player.IsAlive || player.PlayerPawn is not { IsValidEntity: true, Team: Team.T or Team.CT } pawn ||
                 pawn.AbsOrigin is not { } origin || pawn.Identity is not { } identity)
             {
                 continue;
             }
 
-            SteamProfile? profile = null;
-            if (!TestMode)
-            {
-                if (!_avatars.TryGetValue(id, out var task))
-                {
-                    _avatars[id] = task = LoadAvatar(id, _stop.Token);
-                }
-                if (task.IsCompletedSuccessfully)
-                {
-                    profile = task.Result;
-                }
-            }
-
             int slot = player.PlayerID;
             stale.Remove(slot);
             uint body = identity.EntityHandle.Raw;
-            string display = profile is { Name.Length: > 0 } ? profile.Name : player.Name;
-            string name = string.Concat(display.Where(c => !char.IsControl(c))).Trim();
-            if (name.Length == 0)
-            {
-                name = player.IsFakeClient ? $"Bot {slot + 1}" : $"#{slot + 1}";
-            }
-            bool loaded = profile is not null;
+            string name = NameplateLabel.Format(player.Name, player.IsFakeClient, slot);
             float height = Math.Clamp(pawn.ViewOffset.Z.Value, 46f, 64f);
             try
             {
                 if (!_plates.TryGetValue(slot, out var plate) || plate.Body != body || plate.Session != player.SessionId ||
-                    plate.Name != name || plate.Loaded != loaded || plate.Entities.Any(e => !e.Handle.IsValid))
+                    plate.Name != name || !plate.Handle.IsValid)
                 {
                     plate?.Remove();
-                    _plates[slot] = plate = new Plate(body, player.SessionId, name, loaded);
-                    Add(plate, pawn, slot, origin, height, new Layer(name, 255, 255, 255), 16f, false);
-                    var layers = profile?.Layers ?? Avatar.Local(player.IsFakeClient ? (ulong)slot : id);
-                    foreach (var layer in layers)
-                    {
-                        Add(plate, pawn, slot, origin, height, layer, 30f, true);
-                    }
-                    plate.Height = height;
+                    _plates[slot] = plate = new Plate(body, player.SessionId, name, height);
+                    Add(plate, pawn, slot, origin);
                 }
                 else if (Math.Abs(plate.Height - height) > 1f)
                 {
-                    foreach (var (handle, offset) in plate.Entities)
-                    {
-                        handle.Value?.Teleport(origin + new Vector(0, 0, height + offset), null, null);
-                    }
+                    plate.Handle.Value?.Teleport(origin + new Vector(0, 0, height + Offset), null, null);
                     plate.Height = height;
                 }
             }
@@ -132,14 +78,9 @@ internal sealed class Nameplates(ISwiftlyCore core, bool testMode = false) : IDi
             _plates[slot].Remove();
             _plates.Remove(slot);
         }
-        foreach (ulong id in _avatars.Keys.Where(id => !connected.Contains(id)).ToArray())
-        {
-            _avatars.Remove(id);
-        }
     }
 
-    private void Add(Plate plate, CCSPlayerPawn pawn, int owner, Vector origin, float height,
-        Layer layer, float offset, bool image)
+    private void Add(Plate plate, CCSPlayerPawn pawn, int owner, Vector origin)
     {
         var text = core.EntitySystem.CreateEntity<CPointWorldText>();
         if (text is not { IsValid: true, Identity: { } identity })
@@ -147,60 +88,52 @@ internal sealed class Nameplates(ISwiftlyCore core, bool testMode = false) : IDi
             throw new InvalidOperationException("Cannot create point_worldtext.");
         }
 
-        plate.Entities.Add((new CHandle<CPointWorldText>(identity.EntityHandle.Raw), offset));
-        text.MessageText = layer.Text;
-        text.FontName = image ? "Consolas" : "Arial";
+        plate.Handle = new CHandle<CPointWorldText>(identity.EntityHandle.Raw);
+        text.MessageText = plate.Name;
+        text.FontName = "Arial";
         text.FontSize = 32;
-        text.WorldUnitsPerPx = image ? 0.05f : 0.2f;
-        text.Color = new Color(layer.R, layer.G, layer.B);
+        text.WorldUnitsPerPx = 0.2f;
+        text.Color = Color.White;
         text.Enabled = true;
         text.Fullbright = true;
-        text.DrawBackground = !image;
+        text.DrawBackground = true;
         text.BackgroundBorderWidth = 0.5f;
         text.BackgroundBorderHeight = 0.15f;
         text.JustifyHorizontal = PointWorldTextJustifyHorizontal_t.POINT_WORLD_TEXT_JUSTIFY_HORIZONTAL_CENTER;
         text.JustifyVertical = PointWorldTextJustifyVertical_t.POINT_WORLD_TEXT_JUSTIFY_VERTICAL_CENTER;
         text.ReorientMode = PointWorldTextReorientMode_t.POINT_WORLD_TEXT_REORIENT_AROUND_UP;
         text.DispatchSpawn();
-        text.Teleport(origin + new Vector(0, 0, height + offset), new QAngle(0, 0, 90), null);
+        text.Teleport(origin + new Vector(0, 0, plate.Height + Offset), new QAngle(0, 0, 90), null);
         // Parenting keeps KZ jumps and teleports in sync without a per-tick position loop.
         text.AcceptInput("SetParent", "!activator", pawn, pawn);
         text.SetTransmitState(false, owner);
     }
 
-    private sealed class Plate(uint body, ulong session, string name, bool loaded)
+    private sealed class Plate(uint body, ulong session, string name, float height)
     {
         public uint Body { get; } = body;
         public ulong Session { get; } = session;
         public string Name { get; } = name;
-        public bool Loaded { get; } = loaded;
-        public float Height { get; set; }
-        public List<(CHandle<CPointWorldText> Handle, float Offset)> Entities { get; } = [];
+        public float Height { get; set; } = height;
+        public CHandle<CPointWorldText> Handle { get; set; } = new(uint.MaxValue);
 
         public void Remove()
         {
-            foreach (var (handle, _) in Entities)
+            if (Handle.IsValid && Handle.Value is { IsValidEntity: true } text)
             {
-                if (handle.IsValid && handle.Value is { IsValidEntity: true } text)
-                {
-                    text.Despawn();
-                }
+                text.Despawn();
             }
-            Entities.Clear();
         }
     }
 
     public void Dispose()
     {
         _timer?.Cancel();
-        _stop.Cancel();
-        _http.Dispose();
+        _timer = null;
         foreach (var plate in _plates.Values)
         {
             plate.Remove();
         }
         _plates.Clear();
-        _avatars.Clear();
-        _stop.Dispose();
     }
 }
