@@ -56,6 +56,15 @@ jobs:
           sparse-checkout: contracts
           persist-credentials: false
 
+      - name: Checkout menus contracts
+        uses: actions/checkout@v4
+        with:
+          repository: CS2SWS2-plugins/sws2-cs2menus
+          ref: main
+          path: sws2-cs2menus
+          sparse-checkout: contracts
+          persist-credentials: false
+
       - name: Setup .NET
         uses: actions/setup-dotnet@v4
         with:
@@ -147,7 +156,7 @@ jobs:
           ${COMMITS}
 
           ### Install
-          Extract the zip into \`csgo/addons/swiftlys2/plugins/\`. Load sws2-cs2admin before sws2-cs2match.
+          Extract the zip into \`csgo/addons/swiftlys2/plugins/\`. Load sws2-cs2menus and sws2-cs2admin first. Queue avatars require the v3 HUD addon.
           EOF
           if [ -n "$COMPARE" ]; then printf '\n**Full Changelog**: %s\n' "$COMPARE" >> release-notes.md; fi
 

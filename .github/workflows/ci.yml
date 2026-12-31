@@ -73,6 +73,15 @@ jobs:
           sparse-checkout: contracts
           persist-credentials: false
 
+      - name: Checkout menus contracts
+        uses: actions/checkout@v4
+        with:
+          repository: CS2SWS2-plugins/sws2-cs2menus
+          ref: main
+          path: sws2-cs2menus
+          sparse-checkout: contracts
+          persist-credentials: false
+
       - name: Setup .NET
         uses: actions/setup-dotnet@v4
         with:
@@ -99,7 +108,7 @@ jobs:
           VERSION: ${{ needs.version.outputs.version }}
         run: dotnet build sws2-cs2match.csproj -c Release --no-restore -warnaserror -p:Version="${VERSION}"
 
-      - name: Check nameplate labels and player eligibility
+      - name: Check nameplates, registration and HUD avatars
         run: dotnet run --project tests/NameplateChecks/NameplateChecks.csproj -c Release
 
       - name: Publish test package
@@ -149,7 +158,7 @@ jobs:
               '',
               'Download the zip from the **Artifacts** section of this workflow run.',
               '',
-              '**Install:** extract it into `csgo/addons/swiftlys2/plugins/` and load `sws2-cs2match`. Ensure `sws2-cs2admin` is loaded first.',
+              '**Install:** extract it into `csgo/addons/swiftlys2/plugins/` and load `sws2-cs2match`. Load `sws2-cs2menus` and `sws2-cs2admin` first. Queue avatars require the v3 HUD addon.',
               '',
               `[Open workflow run](${runUrl})`
             ].join('\n');
@@ -205,6 +214,6 @@ jobs:
           Automated pre-release, replaced on each PR update and removed when the PR closes.
 
           ### Install
-          Extract the zip into \`csgo/addons/swiftlys2/plugins/\`. Load sws2-cs2admin first.
+          Extract the zip into \`csgo/addons/swiftlys2/plugins/\`. Load sws2-cs2menus and sws2-cs2admin first. Queue avatars require the v3 HUD addon.
           EOF
           gh release create "$TAG" release/*.zip --prerelease --latest=false --title "sws2-cs2match v${VERSION} (PR #${PR_NUMBER})" --notes-file release-notes.md --target "$HEAD_SHA"
