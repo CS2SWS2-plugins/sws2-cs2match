@@ -43,21 +43,19 @@
     <MSBuild Projects="$(Sws2Cs2MenusContractsProject)" Targets="GetTargetPath" Properties="Configuration=$(Configuration)">
       <Output TaskParameter="TargetOutputs" ItemName="MenusContractsTargetPath" />
     </MSBuild>
-    <MakeDir Directories="$(OutDir)resources/exports" />
+    <!-- Only admin and menus own these exports. Remove legacy copies on incremental builds. -->
+    <Delete Files="$(OutDir)resources/exports/Sws2Cs2Admin.Contracts.dll;$(OutDir)resources/exports/Sws2Cs2Menus.Contracts.dll" />
     <Copy SourceFiles="@(AdminContractsTargetPath)" DestinationFolder="$(OutDir)" />
     <Copy SourceFiles="@(MenusContractsTargetPath)" DestinationFolder="$(OutDir)" />
-    <Copy SourceFiles="@(AdminContractsTargetPath)" DestinationFolder="$(OutDir)resources/exports" />
-    <Copy SourceFiles="@(MenusContractsTargetPath)" DestinationFolder="$(OutDir)resources/exports" />
   </Target>
 
   <Target Name="CopyContracts" AfterTargets="Build" DependsOnTargets="PrepareContracts" />
 
   <Target Name="CreateZip" AfterTargets="Publish" DependsOnTargets="PrepareContracts">
-    <MakeDir Directories="$(PublishDir)resources/exports" />
+    <!-- Only admin and menus own these exports. Remove legacy copies on incremental builds. -->
+    <Delete Files="$(PublishDir)resources/exports/Sws2Cs2Admin.Contracts.dll;$(PublishDir)resources/exports/Sws2Cs2Menus.Contracts.dll" />
     <Copy SourceFiles="@(AdminContractsTargetPath)" DestinationFolder="$(PublishDir)" />
     <Copy SourceFiles="@(MenusContractsTargetPath)" DestinationFolder="$(PublishDir)" />
-    <Copy SourceFiles="@(AdminContractsTargetPath)" DestinationFolder="$(PublishDir)resources/exports" />
-    <Copy SourceFiles="@(MenusContractsTargetPath)" DestinationFolder="$(PublishDir)resources/exports" />
     <ZipDirectory SourceDirectory="$(PublishDir)../" DestinationFile="$(OutputPath)../$(AssemblyName).zip" Overwrite="true" />
   </Target>
 

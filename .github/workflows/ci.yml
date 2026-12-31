@@ -114,6 +114,9 @@ jobs:
       - name: Publish test package
         run: dotnet publish sws2-cs2match.csproj -c Release --no-restore --no-build
 
+      - name: Check ZIP metadata and plugin loading twice
+        run: dotnet run --project tests/PackageChecks -c Release -- build/sws2-cs2match.zip
+
       - name: Rename package
         id: package
         env:
@@ -214,6 +217,7 @@ jobs:
           Automated pre-release, replaced on each PR update and removed when the PR closes.
 
           ### Install
+          Upgrading from a package with shared exports? Stop the server, move the old match directory outside plugins and install into a clean directory.
           Extract the zip into \`csgo/addons/swiftlys2/plugins/\`. Load sws2-cs2menus and sws2-cs2admin first. Queue avatars require the v3 HUD addon.
           EOF
           gh release create "$TAG" release/*.zip --prerelease --latest=false --title "sws2-cs2match v${VERSION} (PR #${PR_NUMBER})" --notes-file release-notes.md --target "$HEAD_SHA"

@@ -2,6 +2,12 @@
 
 专为 CS2KZ 跑图比赛开发的 SwiftlyS2 插件。先加载 `sws2-cs2menus` 和 `sws2-cs2admin`，将比赛插件的 ZIP 解压到 `csgo/addons/swiftlys2/plugins/`，再加载 `sws2-cs2match`。
 
+## 从旧包升级或处理热重载异常
+
+如果旧版比赛目录中有 `resources/exports/*.dll`，或日志出现 `CultureNotFoundException`、`RuntimeAssembly.GetLocale`、`PluginLoader.CreateFromAssemblyFile`，请完整停止 CS2 服务端进程。将旧的 `sws2-cs2match` 文件夹移到 `plugins` 目录之外，解压新包。需要保留头像时只复制旧的 `resources/avatars`。保留 admin 和 menus 自己的 exports，启动服务器后确认这两个插件和比赛插件均加载成功。
+
+比赛插件使用 admin 和 menus 提供的共享接口。新版只保留根目录的依赖副本，避免再次导出相同程序集。SwiftlyS2 会在加载插件前读取进程中所有共享程序集的名称。运行中覆盖已加载的导出文件可能影响其他插件。若完整重启后仍报错，请检查当次启动最早的 `Failed to load export assembly` 或 `Failed to load exports` 及其 DLL 路径。
+
 ## 测试 !match
 
 - 在管理员插件中给指定管理员或组授予 `sws2.admin.match`。已有 `sws2.admin.*` 的 Owner 可直接使用。权限以管理员服务每次查询的结果为准。
