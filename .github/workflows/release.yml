@@ -160,7 +160,7 @@ jobs:
 
           ### Install
           Upgrading from a package with shared exports? Stop the server, move the old match directory outside plugins and install into a clean directory.
-          Extract the zip into \`csgo/addons/swiftlys2/plugins/\`. Load sws2-cs2menus and sws2-cs2admin first. Queue avatars require the v3 HUD addon.
+          Extract the zip into \`csgo/addons/swiftlys2/plugins/\`. Load sws2-cs2menus and sws2-cs2admin first. The queue uses the sws2-cs2menus HUD layout.
           EOF
           if [ -n "$COMPARE" ]; then printf '\n**Full Changelog**: %s\n' "$COMPARE" >> release-notes.md; fi
 

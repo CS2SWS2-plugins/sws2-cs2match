@@ -42,18 +42,6 @@ if (queue.Pages != 1 || queue.Entries[0].Name != "改名" || queue.Entries[0].Sl
     throw new Exception("Disconnect, rename or rejoin failed.");
 }
 
-static void CheckImage(HudAvatar image)
-{
-    if (image.Backgrounds.Length != 6 || image.Colors.Length != 24 || image.Rows.Length != 24 ||
-        image.Rows.Any(rows => rows.Length != 6 || rows.Any(row => System.Text.Encoding.UTF8.GetByteCount(row) > 252 ||
-            (row.Length > 0 && (!row.StartsWith(new string('\u00a0', HudAvatar.Margin), StringComparison.Ordinal) ||
-            row.Any(c => !HudAvatar.Glyphs.Contains(c)) ||
-            row[HudAvatar.Margin..].Sum(c => HudAvatar.Advance(HudAvatar.Glyphs.IndexOf(c))) > 288)))))
-    {
-        throw new Exception("Image exceeds v3 layout bounds.");
-    }
-}
-
 var viewer = new QueueCursor(100);
 var spectator = new QueueCursor(101);
 viewer.SetKey(true, 100);
@@ -72,63 +60,50 @@ viewer.SetKey(true, 33000);
 if (viewer.Refresh(1, false, 33500) || viewer.Page != 0 || viewer.Refresh(2, false, 34000))
     throw new Exception("Removed page or stale capture.");
 
-var portrait = HudAvatar.Local(1);
-CheckImage(portrait);
-if (!portrait.Rows.SelectMany(layer => layer).Any(row => row.Any(c => c is not ('\u00a0' or '█'))))
-    throw new Exception("Avatar lost subcell details.");
-using (var handler = new ProfileFixture())
-using (var http = new HttpClient(handler))
+var titles = new[] { "New", "Beginner", "Casual", "Regular", "Skilled", "Expert", "Semipro", "Pro", "Master", "Legend" };
+double[] cutoffs = [0, 1, 5000, 10000, 15000, 20000, 25000, 30000, 35000, 37500];
+for (int i = 0; i < cutoffs.Length; i++)
 {
+    if (!KzProfile.Rating(cutoffs[i]).StartsWith(titles[i] + " ") ||
+        i > 1 && !KzProfile.Rating(cutoffs[i] - 0.01).StartsWith(titles[i - 1] + " "))
+        throw new Exception("Wrong CS2KZ level boundary.");
+}
+
+const ulong sampleId = 76561197960265731;
+const string sample = """{"id":"STEAM_1:1:1","ckz_rating":0,"vnl_rating":4786.66649,"vnl_rank":478}""";
+using (var http = new HttpClient(new ProfileFixture(sample)))
+{
+    if (await KzProfile.Fetch(http, sampleId, default) != new KzProfile("New 0", "Beginner 4,786"))
+        throw new Exception("Incorrect mode, rating or title.");
     try
     {
-        await HudAvatar.Download(http, 999, CancellationToken.None);
+        await KzProfile.Fetch(http, sampleId + 1, default);
         throw new Exception("Wrong account accepted.");
     }
     catch (InvalidDataException) { }
-    if (handler.Files.Count != 0) throw new Exception("Fetched another player's avatar.");
-    var result = await HudAvatar.Download(http, 123, CancellationToken.None);
-    if (result.Name != "KZ 玩家" || result.Avatar != null ||
-        !handler.Files.SequenceEqual(["_full.jpg", "_full.jpg", "_medium.jpg", "_medium.jpg"]))
-        throw new Exception("Unexpected CDN order or profile fallback.");
 }
-var directory = Directory.CreateTempSubdirectory("match-avatar-");
-try
+using (var http = new HttpClient(new ProfileFixture(sample.Replace("4786.66649", "null"))))
+    if (await KzProfile.Fetch(http, sampleId, default) != new KzProfile("New 0", "暂无记录"))
+        throw new Exception("Missing mode confused with zero points.");
+using (var http = new HttpClient(new ProfileFixture("", System.Net.HttpStatusCode.NotFound)))
+    if (await KzProfile.Fetch(http, sampleId, default) != KzProfile.Missing)
+        throw new Exception("Missing profile confused with failed lookup.");
+using (var http = new HttpClient(new ProfileFixture("", System.Net.HttpStatusCode.GatewayTimeout)))
 {
-    using var handler = new ProfileFixture { ServeAlternate = true };
-    using var http = new HttpClient(handler);
-    var warnings = new List<string>();
-    var loaded = await HudAvatar.Load(http, 123, directory.FullName, warnings.Add, CancellationToken.None);
-    if (loaded.Avatar == null || warnings.Count != 0 || handler.Files.Count != 2)
-        throw new Exception("Alternate CDN failed.");
-    var refreshed = await HudAvatar.Load(http, 123, directory.FullName, warnings.Add, CancellationToken.None);
-    if (refreshed.Name != "KZ 玩家" || handler.Files.Count != 4)
-        throw new Exception("Fresh cache bypassed online refresh.");
-    var web = await HudAvatar.Load(http, 123, directory.FullName, warnings.Add, CancellationToken.None, "fixture");
-    if (web.Name != "API" || web.Avatar == null) throw new Exception("Web API lookup failed.");
-    handler.Offline = true;
-    var cached = await HudAvatar.Load(http, 123, directory.FullName, warnings.Add, CancellationToken.None);
-    if (cached.Avatar == null || warnings.Count != 1) throw new Exception("Failed to use cached image after online failure.");
-    File.SetLastWriteTimeUtc(Path.Combine(directory.FullName, "123.jpg"), DateTime.UtcNow.AddDays(-2));
-    var stale = await HudAvatar.Load(http, 123, directory.FullName, warnings.Add, CancellationToken.None);
-    var missing = await HudAvatar.Load(http, 456, directory.FullName, warnings.Add, CancellationToken.None);
-    if (stale.Avatar == null || missing.Avatar != null || warnings.Count != 3)
-        throw new Exception("Offline cache or account isolation failure.");
+    try
+    {
+        await KzProfile.Fetch(http, sampleId, default);
+        throw new Exception("Timeout confused with a profile.");
+    }
+    catch (HttpRequestException) { }
 }
-finally
+if (args.Length == 1)
 {
-    directory.Delete(true);
+    using var http = new HttpClient(new ProfileFixture(File.ReadAllText(args[0])));
+    var id = ulong.Parse(Path.GetFileNameWithoutExtension(args[0]));
+    Console.WriteLine(await KzProfile.Fetch(http, id, default));
 }
-
-if (args.Length > 0)
-{
-    using var http = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false });
-    var profile = args.Length > 1
-        ? await HudAvatar.Load(http, ulong.Parse(args[0]), args[1], Console.WriteLine, CancellationToken.None)
-        : await HudAvatar.Download(http, ulong.Parse(args[0]), CancellationToken.None);
-    if (args.Length == 1 && string.IsNullOrWhiteSpace(profile.Name)) throw new Exception("Missing Steam name.");
-    CheckImage(profile.Avatar ?? throw new Exception("Missing Steam avatar."));
-}
-Console.WriteLine("Registration and HUD avatar checks passed.");
+Console.WriteLine("Registration and CS2KZ profile checks passed.");
 
 for (int i = 0; i < 10; i++)
 {
@@ -212,48 +187,11 @@ if (blocks.Deny(42, 103) || blocks.Deny(42, 102) || blocks.Drain().Any())
     throw new Exception("Start protection leaked between races.");
 Console.WriteLine("Start zone signal checks passed.");
 
-sealed class ProfileFixture : HttpMessageHandler
+sealed class ProfileFixture(string json, System.Net.HttpStatusCode code = System.Net.HttpStatusCode.OK) : HttpMessageHandler
 {
-    public bool ServeAlternate { get; init; }
-    public bool Offline { get; set; }
-    public List<string> Files { get; } = [];
-
     protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
-        if (Offline) throw new HttpRequestException("offline");
-        var uri = request.RequestUri!;
-        if (uri.Host == "api.steampowered.com" && request.Headers.Contains("x-webapi-key"))
-        {
-            string path = "https://avatars.fastly.steamstatic.com/" + new string('a', 40);
-            return Task.FromResult(new HttpResponseMessage
-            {
-                Content = new StringContent(System.Text.Json.JsonSerializer.Serialize(new
-                {
-                    response = new
-                    {
-                        players = new[] { new { steamid = "123", personaname = "API", avatarfull = path + "_full.jpg", avatarmedium = path + "_medium.jpg" } }
-                    }
-                }))
-            });
-        }
-        if (uri.Host == "steamcommunity.com")
-        {
-            string path = "https://example.invalid/" + new string('a', 40);
-            return Task.FromResult(new HttpResponseMessage
-            {
-                Content = new StringContent($"<profile><steamID64>123</steamID64><steamID>KZ 玩家</steamID>" +
-                    $"<avatarMedium>{path}_medium.jpg</avatarMedium><avatarFull>{path}_full.jpg</avatarFull></profile>")
-            });
-        }
-        if (uri.Host is not ("avatars.steamstatic.com" or "avatars.fastly.steamstatic.com")) throw new Exception("Unexpected avatar host.");
-        Files.Add(uri.AbsolutePath[41..]);
-        if (ServeAlternate && uri.Host == "avatars.fastly.steamstatic.com")
-        {
-            return Task.FromResult(new HttpResponseMessage
-            {
-                Content = new ByteArrayContent(Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4ryAAAANRATBQ0IpfAAAAAElFTkSuQmCC"))
-            });
-        }
-        return Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.NotFound));
+        if (request.RequestUri?.Host != "api.cs2kz.org") throw new Exception("Unexpected profile host.");
+        return Task.FromResult(new HttpResponseMessage(code) { Content = new StringContent(json) });
     }
 }

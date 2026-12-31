@@ -4,7 +4,7 @@
 
 ## 从旧包升级或处理热重载异常
 
-如果旧版比赛目录中有 `resources/exports/*.dll`，或日志出现 `CultureNotFoundException`、`RuntimeAssembly.GetLocale`、`PluginLoader.CreateFromAssemblyFile`，请完整停止 CS2 服务端进程。将旧的 `sws2-cs2match` 文件夹移到 `plugins` 目录之外，解压新包。需要保留头像时只复制旧的 `resources/avatars`。保留 admin 和 menus 自己的 exports，启动服务器后确认这两个插件和比赛插件均加载成功。
+如果旧版比赛目录中有 `resources/exports/*.dll`，或日志出现 `CultureNotFoundException`、`RuntimeAssembly.GetLocale`、`PluginLoader.CreateFromAssemblyFile`，请完整停止 CS2 服务端进程。将旧的 `sws2-cs2match` 文件夹移到 `plugins` 目录之外，解压新包。保留 admin 和 menus 自己的 exports，启动服务器后确认这两个插件和比赛插件均加载成功。
 
 比赛插件使用 admin 和 menus 提供的共享接口。新版只保留根目录的依赖副本，避免再次导出相同程序集。SwiftlyS2 会在加载插件前读取进程中所有共享程序集的名称。运行中覆盖已加载的导出文件可能影响其他插件。若完整重启后仍报错，请检查当次启动最早的 `Failed to load export assembly` 或 `Failed to load exports` 及其 DLL 路径。
 
@@ -21,11 +21,9 @@
 
 所有玩家都能看到左侧队列，每页五人。超过五人后，长按 E 用鼠标点击页码旁的 ‹ 或 › 翻页，松开 E 释放鼠标。每人独立保留页码，新增报名不会跳页。当前页因退赛消失时回到最后一页。只有一页时不捕获鼠标。打开管理或地图菜单时，队列对该玩家暂时隐藏并释放鼠标。
 
-队列复用菜单插件默认的 `panorama/layout/custom_game/sws2cs2menus/menu.vxml_c` 与 `workshop_previews_v3`。在服务器控制台执行 `sw_hudstatus`，确认 `layoutReady=True` 和 `previewLayoutReady=True`。已挂载新版资源时无需重编工坊。缺少布局时报名仍有效，插件每五秒重新检查。只有旧布局时显示文字，更新 HUD 资源后请重载插件并让客户端重连。
+队列复用菜单插件默认的 `panorama/layout/custom_game/sws2cs2menus/menu.vxml_c`。在服务器控制台执行 `sw_hudstatus`，确认 `layoutReady=True`。无需头像预览资源或 Steam API 密钥。缺少布局时报名仍有效，插件每五秒重新检查。
 
-真人报名后，名称下方显示完整 SteamID64。即使无人查看该页，服务器通过 HTTPS 获取 Steam 公开资料并核对 SteamID64，优先使用 Steam 名称和 184×184 大图。优先访问 Steam 返回的受信任地区 CDN，失败后切换备用 CDN 和中图。头像按 72×72 采样，轻度锐化后按实测字宽组合多层色块。实际细节受客户端字体和工坊预览调色板限制。资料不可用时保留游戏名称，图片不可用时显示「头像获取失败」，一分钟后重试一次。头顶仍只显示名称。
-
-成功下载的图片保存在插件目录 `resources/avatars/<SteamID64>.jpg`。每场报名优先联网更新，只有获取失败才读取同一账号的缓存。默认使用公开资料，无需密钥。服务器无法访问 Steam 社区时，可在服务器进程环境中设置 SWS2_MATCH_STEAM_API_KEY 并重启，优先使用 Steam Web API GetPlayerSummaries。密钥仅通过请求头发送给 api.steampowered.com。两种方式都需要服务器能访问头像 CDN。服务器无法访问 Steam 时，可预先放入同名的正方形 JPG（建议 184×184，最大 256×256、512 KiB），重新开启准备阶段即可使用。删除对应文件可清除缓存。控制台搜索「队列头像」可区分资料请求失败、图片下载失败及缓存读写异常。
+每行显示游戏内玩家名称、SteamID64、报名顺位和 CKZ、VNL 两种模式的等级与分数。真人报名后，服务器按 SteamID64 异步请求 `https://api.cs2kz.org/players/{SteamID64}`，核对账号后读取 `ckz_rating` 和 `vnl_rating`。等级按 cs2kz.org 的原始评分划分，分数向下取整。零分显示 `New 0`，没有记录显示「暂无记录」。访问失败显示「查询失败」，一分钟后自动重试一次。每次重新报名时重新查询，查询不阻塞报名或开赛。
 
 ## 集合与开赛
 
@@ -50,7 +48,7 @@
 
 1. 在服务器中添加 Bot，让它加入 T 或 CT 并存活。插件不会自行增删 Bot。
 2. 在聊天栏输入 `!matchtest on`。真人和 Bot 都显示游戏内名称。提示的名牌总数包含本人，自己看不到自己的名牌。
-3. 输入 `!bl` 自己报名，再用 `!bl bot` 每次添加一个未报名的存活 Bot。测试队列独立，Bot 头像在本地生成，真人照常获取 Steam 资料。自己报名后再加入五名 Bot，等待十秒确认页面静止，长按 E 点击 › 查看第六位，松开后确认仍停在第二页。靠近 Bot 观察名牌，再切换到自由观战。测试中可以加入新 Bot 或让 Bot 重生。
+3. 输入 `!bl` 自己报名，再用 `!bl bot` 每次添加一个未报名的存活 Bot。测试队列独立，Bot 评分显示为短横线，真人照常查询 CS2KZ 评分。自己报名后再加入五名 Bot，等待十秒确认页面静止，长按 E 点击 › 查看第六位，松开后确认仍停在第二页。靠近 Bot 观察名牌，再切换到自由观战。测试中可以加入新 Bot 或让 Bot 重生。
 4. 可留一名 Bot 不报名，输入 `!matchstart`，核对未报名者转为观战和已报名者同步出发。管理员本人不报名也可以从观战视角测试。
 5. 输入 `!matchtest` 查看状态，`!matchtest off` 退出。若原本已开启比赛则恢复原报名队列，否则移除全部名牌和队列。换图和重载也会关闭测试模式。
 

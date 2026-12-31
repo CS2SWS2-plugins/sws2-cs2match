@@ -108,7 +108,7 @@ jobs:
           VERSION: ${{ needs.version.outputs.version }}
         run: dotnet build sws2-cs2match.csproj -c Release --no-restore -warnaserror -p:Version="${VERSION}"
 
-      - name: Check nameplates, registration, HUD avatars and race start
+      - name: Check nameplates, registration, CS2KZ ratings and race start
         run: dotnet run --project tests/NameplateChecks/NameplateChecks.csproj -c Release
 
       - name: Publish test package
@@ -161,7 +161,7 @@ jobs:
               '',
               'Download the zip from the **Artifacts** section of this workflow run.',
               '',
-              '**Install:** extract it into `csgo/addons/swiftlys2/plugins/` and load `sws2-cs2match`. Load `sws2-cs2menus` and `sws2-cs2admin` first. Queue avatars require the v3 HUD addon.',
+              '**Install:** extract it into `csgo/addons/swiftlys2/plugins/` and load `sws2-cs2match`. Load `sws2-cs2menus` and `sws2-cs2admin` first. The queue uses the sws2-cs2menus HUD layout.',
               '',
               `[Open workflow run](${runUrl})`
             ].join('\n');
@@ -218,6 +218,6 @@ jobs:
 
           ### Install
           Upgrading from a package with shared exports? Stop the server, move the old match directory outside plugins and install into a clean directory.
-          Extract the zip into \`csgo/addons/swiftlys2/plugins/\`. Load sws2-cs2menus and sws2-cs2admin first. Queue avatars require the v3 HUD addon.
+          Extract the zip into \`csgo/addons/swiftlys2/plugins/\`. Load sws2-cs2menus and sws2-cs2admin first. The queue uses the sws2-cs2menus HUD layout.
           EOF
           gh release create "$TAG" release/*.zip --prerelease --latest=false --title "sws2-cs2match v${VERSION} (PR #${PR_NUMBER})" --notes-file release-notes.md --target "$HEAD_SHA"
