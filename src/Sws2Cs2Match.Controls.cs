@@ -146,7 +146,14 @@ public partial class Sws2Cs2Match
 
         void Home(IPlayer p) => ShowPanel(p, menus, PanelView.Home);
         void Open(PanelView next, Runner? target = null) => ShowPanel(admin, menus, next, selected: target);
-        void Back(PanelView next = PanelView.Home) => Button("home", "返回", "返回上一级", _ => Open(next));
+        void Back(PanelView next = PanelView.Home, string id = "home") =>
+            Button(id, "‹  返回上一级", next switch
+            {
+                PanelView.Rules => "比赛规则与起点",
+                PanelView.Roster => "选手管理",
+                PanelView.Runner => selected?.Name ?? "选手详情",
+                _ => "比赛控制"
+            }, _ => Open(next, next == PanelView.Runner ? selected : null));
         void Roster() => Button("roster", $"选手管理  ·  {state.Count} 人",
             state.CanStop ? "查看名单、观战或移除选手" : "查看上场报名顺位和 SteamID64",
             _ => Open(PanelView.Roster), state.Count > 0);
@@ -200,6 +207,7 @@ public partial class Sws2Cs2Match
             IReadOnlyList<Runner> runners = _queue?.Entries ?? _previous ?? [];
             for (int i = 0; i < runners.Count; i++)
             {
+                if (i > 0 && i % PanelLocation.RunnersPerPage == 0) Back(id: $"back{i}");
                 var runner = runners[i];
                 Button($"runner{i}", $"{i + 1:00}   {runner.Name}", runner.Bot ? "BOT" : $"SteamID64  {runner.SteamId}",
                     _ => Open(PanelView.Runner, runner), state.CanStop);
@@ -215,13 +223,13 @@ public partial class Sws2Cs2Match
         }
         else if (view == PanelView.ConfirmRemove && selected != null)
         {
-            Button("cancel", "返回", "保留选手", _ => Open(PanelView.Runner, selected));
+            Back(PanelView.Runner, "cancel");
             Button("delete", $"确认移除 {selected.Name}", selected.Bot ? "BOT" : $"SteamID64  {selected.SteamId}",
                 p => { RemoveRunner(p, selected); Home(p); }, destructive: true);
         }
         else if (confirm)
         {
-            Button("cancel", "返回", "保持当前比赛状态", Home);
+            Back(id: "cancel");
             if (view is PanelView.ConfirmStart or PanelView.ConfirmRestart)
             {
                 bool restart = view == PanelView.ConfirmRestart;
@@ -264,7 +272,7 @@ public partial class Sws2Cs2Match
         var menu = builder.Build();
         if (_rails.TryGetValue(admin.PlayerID, out var hud))
         {
-            hud.Draw(menu, Core.Engine.GlobalVars.MapName, state);
+            hud.Draw(menu, Core.Engine.GlobalVars.MapName, state, view);
             _panels[admin.PlayerID] = new(admin.SessionId, menu, state, view, selected);
             return;
         }

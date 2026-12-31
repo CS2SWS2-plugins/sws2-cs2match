@@ -32,11 +32,39 @@ internal readonly record struct ControlState(MatchStage Stage, int Revision, int
         next.Joined && next.Stage is MatchStage.Starting or MatchStage.Running;
 }
 
+// Only remember navigation data. Menus, delegates and HUD entities belong to one hold.
+internal readonly record struct PanelLocation(ControlState State, PanelView View, Runner? Selected, int RosterPage)
+{
+    public const int RunnersPerPage = 4; // First of the five rows always goes back.
+
+    public PanelLocation Restore(ControlState current, MatchQueue queue)
+    {
+        if (State.Test != current.Test || State.Stage != current.Stage)
+            return new(current, PanelView.Home, null, 0);
+
+        int page = Math.Clamp(RosterPage, 0, Math.Max(0, (current.Count - 1) / RunnersPerPage));
+        var view = View;
+        Runner? target = null;
+        if (view is PanelView.Runner or PanelView.ConfirmRemove)
+        {
+            if (Selected is { } runner && queue.Contains(runner))
+                target = queue.Entries.First(e => e.Slot == runner.Slot);
+            if (target == null) view = PanelView.Roster;
+            else if (!State.ValidFor(current, view)) view = PanelView.Runner;
+        }
+        if (view == PanelView.Roster && current.Count == 0) view = PanelView.Home;
+        if (view is PanelView.ConfirmStart or PanelView.ConfirmRestart or PanelView.ConfirmStop &&
+            !State.ValidFor(current, view)) view = PanelView.Home;
+        return new(current, view, target, page);
+    }
+}
+
 // A queued callback from a previous press must never open a newer session's HUD.
 internal sealed class ControlBinding(ulong session)
 {
     public const float DelaySeconds = 0.2f;
     public ulong Session { get; } = session;
+    public PanelLocation Location { get; set; }
     private CancellationTokenSource? _timer;
 
     public void Press(Func<Action, CancellationTokenSource> schedule, Action open)

@@ -6,12 +6,12 @@ using Sws2Cs2Menus.Contracts;
 namespace Sws2Cs2Match.Services;
 
 // A private layout only exists for the duration of a single hold.
-internal sealed class ControlHud(int slot, CCSCustomHudLayout entity) : IDisposable
+internal sealed class ControlHud(int slot, CCSCustomHudLayout entity, int rosterPage) : IDisposable
 {
     private const string Layout = "panorama/layout/custom_game/sws2cs2match/control.vxml_c";
     private const string Style = "panorama/styles/custom_game/sws2cs2match/control.vcss_c";
     private int _page;
-    private string? _menuId;
+    public int RosterPage { get; private set; } = rosterPage;
     private bool _captured;
 
     public static bool Mounted(ISwiftlyCore core)
@@ -42,12 +42,11 @@ internal sealed class ControlHud(int slot, CCSCustomHudLayout entity) : IDisposa
         _captured = true;
     }
 
-    public void Draw(IMenuDefinition menu, string map, ControlState state)
+    public void Draw(IMenuDefinition menu, string map, ControlState state, PanelView view)
     {
-        if (_menuId != menu.Id) _page = 0;
-        _menuId = menu.Id;
         int pages = Math.Max(1, (menu.Options.Count + 4) / 5);
-        _page = Math.Min(_page, pages - 1);
+        if (view == PanelView.Roster) RosterPage = Math.Clamp(RosterPage, 0, pages - 1);
+        _page = view == PanelView.Roster ? RosterPage : 0;
         Text("mc_title", menu.Title);
         Text("mc_map", map);
         Text("mc_info", $"{(state.Test ? "BOT · " : "")}{state.Rules.Summary}   ·   {state.Count} 人   ·   {(state.ManualStart ? "手动起点" : "地图起点")}");
@@ -70,12 +69,13 @@ internal sealed class ControlHud(int slot, CCSCustomHudLayout entity) : IDisposa
         }
     }
 
-    public IMenuOptionDefinition? Select(string id, IMenuDefinition menu, string map, ControlState state)
+    public IMenuOptionDefinition? Select(string id, IMenuDefinition menu, string map, ControlState state, PanelView view)
     {
         if (id is "mc_prev" or "mc_next")
         {
-            _page = Math.Max(0, _page + (id == "mc_prev" ? -1 : 1));
-            Draw(menu, map, state);
+            if (view != PanelView.Roster) return null;
+            RosterPage = _page + (id == "mc_prev" ? -1 : 1);
+            Draw(menu, map, state, view);
             return null;
         }
         if (id is not ['m', 'c', '_', 'i', 't', 'e', 'm', >= '0' and <= '4']) return null;

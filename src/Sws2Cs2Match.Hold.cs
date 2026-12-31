@@ -34,7 +34,8 @@ public partial class Sws2Cs2Match
     {
         if (_bindings.TryGetValue(slot, out var binding)) binding.Release();
         if (!_rails.Remove(slot, out var hud)) return;
-        _panels.Remove(slot);
+        if (_panels.Remove(slot, out var panel) && binding != null && binding.Session == panel.Session)
+            binding.Location = new(panel.State, panel.View, panel.Selected, hud.RosterPage);
         try { hud.Dispose(); }
         catch (Exception ex) { Core.Logger.LogWarning(ex, "释放比赛面板失败，玩家 {Slot}", slot); }
     }
@@ -64,10 +65,11 @@ public partial class Sws2Cs2Match
                 !ControlHud.Mounted(Core)) return;
             try
             {
-                var hud = new ControlHud(slot, Core.EntitySystem.CreateEntity<CCSCustomHudLayout>());
+                var location = binding.Location.Restore(StateFor(player), _queue);
+                var hud = new ControlHud(slot, Core.EntitySystem.CreateEntity<CCSCustomHudLayout>(), location.RosterPage);
                 _rails.Add(slot, hud);
                 hud.Spawn(Core);
-                ShowPanel(player, menus, PanelView.Home);
+                ShowPanel(player, menus, location.View, selected: location.Selected);
             }
             catch (Exception ex)
             {
@@ -91,7 +93,7 @@ public partial class Sws2Cs2Match
             Core.PlayerManager.GetPlayer(slot) is not { IsValid: true } player || !Bound(player) ||
             _menus is not { IsAvailable: true } menus || !OwnsPanel(player, menus)) return;
         if (!CanControl(player)) { Unbind(slot); return; }
-        var option = hud.Select(args.ButtonId, panel.Menu, Core.Engine.GlobalVars.MapName, panel.State);
+        var option = hud.Select(args.ButtonId, panel.Menu, Core.Engine.GlobalVars.MapName, panel.State, panel.View);
         if (option is not { Enabled: true, Selected: { } select }) return;
         // The match builder registers only synchronous actions.
         select(new MenuOptionContext { Player = player, Service = menus, Menu = panel.Menu, Option = option })

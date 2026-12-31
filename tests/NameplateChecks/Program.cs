@@ -88,6 +88,34 @@ if (pro.ModeCommand != "kz_mode CKZ" || vnl.ModeCommand != "kz_mode VNL" ||
     throw new Exception("Mode or command filtering failed.");
 Console.WriteLine("Registration lock, roster identity, mode and PRO/NUB checks passed.");
 
+var roster = new MatchQueue();
+for (int i = 0; i < 9; i++)
+    roster.Join(new Runner(i, (ulong)i + 10, (ulong)i + 50, false, $"选手{i}"), out _);
+var before = registration with { Count = 9, RosterVersion = roster.Version };
+var last = roster.Entries[8];
+var owner = new ControlBinding(42) { Location = new(before, PanelView.ConfirmRemove, last, 2) };
+owner.Release();
+if (owner.Location.Restore(before, roster) != owner.Location ||
+    new ControlBinding(43).Location.Restore(before, roster).View != PanelView.Home)
+    throw new Exception("Hold location was lost or shared between admins.");
+foreach (var view in Enum.GetValues<PanelView>())
+{
+    var location = new PanelLocation(before, view, view is PanelView.Runner or PanelView.ConfirmRemove ? last : null, 2);
+    if (location.Restore(before, roster) != location) throw new Exception($"Failed to restore {view}.");
+}
+roster.Remove(8);
+var fewer = before with { Count = 8, RosterVersion = roster.Version };
+var fallback = owner.Location.Restore(fewer, roster);
+if (fallback.View != PanelView.Roster || fallback.RosterPage != 1 || fallback.Selected != null)
+    throw new Exception("Departed runner or empty last page restored.");
+roster.Join(last with { Session = 200 }, out _);
+if (owner.Location.Restore(before with { RosterVersion = roster.Version }, roster).Selected != null ||
+    owner.Location.Restore(starting, roster).View != PanelView.Home ||
+    owner.Location.Restore(before with { Test = true }, roster).View != PanelView.Home ||
+    new PanelLocation(before, PanelView.ConfirmStart, null, 0).Restore(fewer, roster).View != PanelView.Home)
+    throw new Exception("Stale confirmation or session restored.");
+Console.WriteLine("Hold navigation, page clamping and session isolation passed.");
+
 var binding = new ControlBinding(100);
 var holds = new List<(Action Open, CancellationTokenSource Timer)>();
 int opens = 0;
