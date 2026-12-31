@@ -3,6 +3,7 @@ using SwiftlyS2.Shared.Commands;
 using SwiftlyS2.Shared.Events;
 using SwiftlyS2.Shared.Plugins;
 using Sws2Cs2Admin.Contracts;
+using Sws2Cs2Match.Services;
 
 namespace Sws2Cs2Match;
 
@@ -10,7 +11,7 @@ public partial class Sws2Cs2Match(ISwiftlyCore core) : BasePlugin(core)
 {
     private IAdminService? _admins;
     private Guid _command;
-    private bool _preparing;
+    private Nameplates? _plates;
 
     public override void Load(bool hotReload)
     {
@@ -44,23 +45,30 @@ public partial class Sws2Cs2Match(ISwiftlyCore core) : BasePlugin(core)
             return;
         }
 
-        if (_preparing)
+        if (_plates is not null)
         {
             player.SendChat("比赛已在准备阶段。");
             return;
         }
 
-        _preparing = true;
+        _plates = new Nameplates(Core);
+        _plates.Start();
         Core.PlayerManager.SendChat($"{Helper.ChatColors.Red}管理员开启了比赛模式");
     }
 
-    private void OnMapUnload(IOnMapUnloadEvent args) => _preparing = false;
+    private void OnMapUnload(IOnMapUnloadEvent args) => ResetMatch();
+
+    private void ResetMatch()
+    {
+        _plates?.Dispose();
+        _plates = null;
+    }
 
     public override void Unload()
     {
         Core.Command.UnregisterCommand(_command);
         Core.Event.OnMapUnload -= OnMapUnload;
         _admins = null;
-        _preparing = false;
+        ResetMatch();
     }
 }

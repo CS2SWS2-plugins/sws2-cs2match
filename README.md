@@ -1,6 +1,6 @@
 # sws2-cs2match
 
-适用于 SwiftlyS2 的 CS2 比赛准备插件。先加载 `sws2-cs2admin`，将比赛插件的 ZIP 解压到 `csgo/addons/swiftlys2/plugins/`，再加载 `sws2-cs2match`。
+专为 CS2KZ 跑图比赛开发的 SwiftlyS2 插件。先加载 `sws2-cs2admin`，将比赛插件的 ZIP 解压到 `csgo/addons/swiftlys2/plugins/`，再加载 `sws2-cs2match`。
 
 ## 测试 !match
 
@@ -23,3 +23,11 @@ dotnet publish sws2-cs2match.csproj -c Release --no-build
 本地安装包位于 `build/sws2-cs2match.zip`。推送 develop 或更新指向 main 的 PR 时，CI 检查格式和编译，通过后提供 Actions 测试包。同仓库 PR 还会生成预发布包。PR 由维护者手动合并或关闭，关闭时清理对应预发布包。
 
 main 更新后自动发布正式包。首次为 v1.0.0，之后按最新正式标签递增补丁版本。
+
+## CS2KZ 头顶名牌
+
+开启 `!match` 后，存活的 T 和 CT 真人玩家头顶显示名称和 Steam 头像。名牌绑定角色，对其他玩家和观战者开放，不向本人发送。中途加入、重生、改名和切换观战状态时自动更新。插件不修改 KZ 的计时、传送、碰撞或隐藏玩家设置。
+
+服务器通过 HTTPS 请求 Steam 公开资料和头像，使用玩家的 SteamID64，无需 API 密钥。每个在线账号在本次比赛中加载一次。头像缩为 16×16 像素，最多使用六层等宽字符，加上名称每位玩家最多占用七个世界文字实体。加载期间或失败时显示玩家槽位编号。无需安装额外工坊资源。
+
+实服验证时，请让两名玩家分别测试跑动、蹲跳和检查点传送，再让一人切换第一人称跟随和自由观战，观察另一名玩家的名牌。测试时先关闭 KZ 的隐藏玩家功能，确认名牌位置和头像字体正常，再分别测试隐藏设置。
