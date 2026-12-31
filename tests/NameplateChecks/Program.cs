@@ -82,14 +82,39 @@ using (var http = new HttpClient(handler))
     if (handler.Files.Count != 0) throw new Exception("Fetched another player's avatar.");
     var result = await HudAvatar.Download(http, 123, CancellationToken.None);
     if (result.Name != "KZ 玩家" || result.Avatar != null ||
-        !handler.Files.SequenceEqual(["_full.jpg", "_medium.jpg"]))
+        !handler.Files.SequenceEqual(["_full.jpg", "_full.jpg", "_medium.jpg", "_medium.jpg"]))
         throw new Exception("Unexpected CDN order or profile fallback.");
 }
+var directory = Directory.CreateTempSubdirectory("match-avatar-");
+try
+{
+    using var handler = new ProfileFixture { ServeAlternate = true };
+    using var http = new HttpClient(handler);
+    var warnings = new List<string>();
+    var loaded = await HudAvatar.Load(http, 123, directory.FullName, warnings.Add, CancellationToken.None);
+    if (loaded.Avatar == null || warnings.Count != 0 || handler.Files.Count != 2)
+        throw new Exception("Alternate CDN failed.");
+    handler.Offline = true;
+    var cached = await HudAvatar.Load(http, 123, directory.FullName, warnings.Add, CancellationToken.None);
+    if (cached.Avatar == null || warnings.Count != 0) throw new Exception("Fresh cache required a network call.");
+    File.SetLastWriteTimeUtc(Path.Combine(directory.FullName, "123.jpg"), DateTime.UtcNow.AddDays(-2));
+    var stale = await HudAvatar.Load(http, 123, directory.FullName, warnings.Add, CancellationToken.None);
+    var missing = await HudAvatar.Load(http, 456, directory.FullName, warnings.Add, CancellationToken.None);
+    if (stale.Avatar == null || missing.Avatar != null || warnings.Count != 2)
+        throw new Exception("Offline cache or account isolation failure.");
+}
+finally
+{
+    directory.Delete(true);
+}
+
 if (args.Length > 0)
 {
     using var http = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false });
-    var profile = await HudAvatar.Download(http, ulong.Parse(args[0]), CancellationToken.None);
-    if (string.IsNullOrWhiteSpace(profile.Name)) throw new Exception("Missing Steam name.");
+    var profile = args.Length > 1
+        ? await HudAvatar.Load(http, ulong.Parse(args[0]), args[1], Console.WriteLine, CancellationToken.None)
+        : await HudAvatar.Download(http, ulong.Parse(args[0]), CancellationToken.None);
+    if (args.Length == 1 && string.IsNullOrWhiteSpace(profile.Name)) throw new Exception("Missing Steam name.");
     CheckImage(profile.Avatar ?? throw new Exception("Missing Steam avatar."));
 }
 Console.WriteLine("Registration and HUD avatar checks passed.");
@@ -132,10 +157,13 @@ Console.WriteLine("Race admission and start phase checks passed.");
 
 sealed class ProfileFixture : HttpMessageHandler
 {
+    public bool ServeAlternate { get; init; }
+    public bool Offline { get; set; }
     public List<string> Files { get; } = [];
 
     protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
+        if (Offline) throw new HttpRequestException("offline");
         var uri = request.RequestUri!;
         if (uri.Host == "steamcommunity.com")
         {
@@ -146,8 +174,15 @@ sealed class ProfileFixture : HttpMessageHandler
                     $"<avatarMedium>{path}_medium.jpg</avatarMedium><avatarFull>{path}_full.jpg</avatarFull></profile>")
             });
         }
-        if (uri.Host != "avatars.steamstatic.com") throw new Exception("Unexpected avatar host.");
+        if (uri.Host is not ("avatars.steamstatic.com" or "avatars.fastly.steamstatic.com")) throw new Exception("Unexpected avatar host.");
         Files.Add(uri.AbsolutePath[41..]);
+        if (ServeAlternate && uri.Host == "avatars.fastly.steamstatic.com")
+        {
+            return Task.FromResult(new HttpResponseMessage
+            {
+                Content = new ByteArrayContent(Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4ryAAAANRATBQ0IpfAAAAAElFTkSuQmCC"))
+            });
+        }
         return Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.NotFound));
     }
 }

@@ -12,6 +12,7 @@ internal sealed class QueueHud(ISwiftlyCore core, MatchQueue queue, bool testMod
 {
     private const string Layout = "panorama/layout/custom_game/sws2cs2menus/menu.vxml_c";
     private const string Preview = "panorama/styles/custom_game/sws2cs2menus/workshop_previews_v3";
+    private readonly string _avatarDirectory = Path.Combine(core.PluginPath, "resources", "avatars");
     private readonly HttpClient _http = new(new HttpClientHandler { MaxConnectionsPerServer = 3, AllowAutoRedirect = false })
     {
         Timeout = TimeSpan.FromSeconds(8),
@@ -180,15 +181,9 @@ internal sealed class QueueHud(ISwiftlyCore core, MatchQueue queue, bool testMod
     private async Task<HudProfile> Picture(Runner runner, CancellationToken token)
     {
         if (runner.Bot) return new HudProfile(null, HudAvatar.Local((ulong)runner.Slot));
-        try
-        {
-            return await HudAvatar.Download(_http, runner.SteamId, token).ConfigureAwait(false);
-        }
-        catch (Exception ex) when (!token.IsCancellationRequested)
-        {
-            core.Logger.LogDebug("Steam 资料加载失败：{Reason}", ex.Message);
-            return new HudProfile(null, null);
-        }
+        return await HudAvatar.Load(_http, runner.SteamId, _avatarDirectory,
+            reason => core.Logger.LogWarning("队列头像 {SteamId} 加载异常：{Reason}", runner.SteamId, reason),
+            token).ConfigureAwait(false);
     }
 
     private void Close()
@@ -296,7 +291,7 @@ internal sealed class QueueHud(ISwiftlyCore core, MatchQueue queue, bool testMod
                 Class(row + "_comment", "hidden", false);
                 Class(row + "_thumbnail", "hidden", !hasImages);
                 if (!hasImages) continue;
-                Text(row + "_no_image", entry.Bot ? "BOT" : data == null ? "加载中" : "暂无头像");
+                Text(row + "_no_image", entry.Bot ? "BOT" : data == null ? "加载中" : data.Avatar == null ? "暂无头像" : "");
                 var image = data?.Avatar;
                 if (ReferenceEquals(_painted[i], image))
                 {

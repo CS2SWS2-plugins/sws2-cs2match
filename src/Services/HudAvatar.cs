@@ -18,7 +18,47 @@ internal sealed record HudAvatar(string[] Colors, string[][] Rows, string[] Back
     private const int RowsPerBand = Height / (2 * Bands);
     private const string Quadrants = "\u00a0▘▝▀▖▌▞▛▗▚▐▜▄▙▟█";
 
-    public static async Task<HudProfile> Download(HttpClient http, ulong steamId, CancellationToken token)
+    public static async Task<HudProfile> Load(HttpClient http, ulong steamId, string directory,
+        Action<string> warn, CancellationToken token)
+    {
+        string path = Path.Combine(directory, $"{steamId}.jpg");
+        HudAvatar? cached = null;
+        try
+        {
+            var file = new FileInfo(path);
+            if (file.Exists && file.Length is > 0 and <= 524288)
+            {
+                cached = Decode(await File.ReadAllBytesAsync(path, token).ConfigureAwait(false));
+                if (file.LastWriteTimeUtc > DateTime.UtcNow.AddDays(-1)) return new(null, cached);
+            }
+        }
+        catch (Exception ex) when (!token.IsCancellationRequested)
+        {
+            warn($"缓存读取失败 {ex.GetType().Name}");
+        }
+
+        try
+        {
+            var result = await Download(http, steamId, token, path, warn).ConfigureAwait(false);
+            return result.Avatar != null ? result : result with { Avatar = cached };
+        }
+        catch (Exception ex) when (!token.IsCancellationRequested)
+        {
+            warn($"Steam 资料请求失败 {Reason(ex)}");
+            return new(null, cached);
+        }
+    }
+
+    private static string Reason(Exception ex) => ex switch
+    {
+        OperationCanceledException => "超时",
+        HttpRequestException { StatusCode: { } code } => $"HTTP {(int)code}",
+        HttpRequestException request => request.HttpRequestError.ToString(),
+        _ => ex.GetType().Name
+    };
+
+    public static async Task<HudProfile> Download(HttpClient http, ulong steamId, CancellationToken token,
+        string? cachePath = null, Action<string>? warn = null)
     {
         var xml = await http.GetStringAsync($"https://steamcommunity.com/profiles/{steamId}/?xml=1", token).ConfigureAwait(false);
         var profile = XDocument.Parse(xml).Root;
@@ -26,7 +66,7 @@ internal sealed record HudAvatar(string[] Colors, string[][] Rows, string[] Back
             throw new InvalidDataException("Steam profile identity mismatch");
 
         var name = profile.Element("steamID")?.Value;
-        // Rebuild the CDN URL from the hash, never follow an arbitrary profile URL.
+        var failures = new List<string>();
         foreach (var (field, suffix) in new[] { ("avatarFull", "_full.jpg"), ("avatarMedium", "_medium.jpg") })
         {
             var url = profile.Element(field)?.Value.Trim();
@@ -34,18 +74,55 @@ internal sealed record HudAvatar(string[] Colors, string[][] Rows, string[] Back
             string file = Path.GetFileName(uri.AbsolutePath);
             if (file.Length != 40 + suffix.Length || !file.EndsWith(suffix, StringComparison.Ordinal) ||
                 !file[..40].All(Uri.IsHexDigit)) continue;
-            try
+
+            // Prefer the regional Steam CDN, but only contact known avatar hosts.
+            string primary = uri.IdnHost switch
             {
-                var bytes = await http.GetByteArrayAsync($"https://avatars.steamstatic.com/{file}", token).ConfigureAwait(false);
-                return new HudProfile(name, Decode(bytes));
-            }
-            catch (Exception ex) when (!token.IsCancellationRequested &&
-                ex is HttpRequestException or InvalidDataException or OperationCanceledException)
+                "avatars.fastly.steamstatic.com" or "avatars.akamai.steamstatic.com" or
+                "avatars.cdn.queniuqe.com" => uri.IdnHost,
+                _ => "avatars.steamstatic.com"
+            };
+            string alternate = primary == "avatars.steamstatic.com" ? "avatars.fastly.steamstatic.com" : "avatars.steamstatic.com";
+            foreach (string host in new[] { primary, alternate })
             {
-                // Try the smaller image, keeping the verified name even if both fail.
+                byte[] bytes;
+                HudAvatar image;
+                try
+                {
+                    bytes = await http.GetByteArrayAsync($"https://{host}/{file}", token).ConfigureAwait(false);
+                    image = Decode(bytes);
+                }
+                catch (Exception ex) when (!token.IsCancellationRequested)
+                {
+                    failures.Add($"{host} {field} {Reason(ex)}");
+                    continue;
+                }
+                if (cachePath != null)
+                {
+                    string temp = cachePath + $".{Guid.NewGuid():N}.tmp";
+                    try
+                    {
+                        Directory.CreateDirectory(Path.GetDirectoryName(cachePath)!);
+                        try
+                        {
+                            await File.WriteAllBytesAsync(temp, bytes, token).ConfigureAwait(false);
+                            File.Move(temp, cachePath, true);
+                        }
+                        finally
+                        {
+                            File.Delete(temp);
+                        }
+                    }
+                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                    {
+                        warn?.Invoke($"缓存写入失败 {Reason(ex)}");
+                    }
+                }
+                return new(name, image);
             }
         }
-        return new HudProfile(name, null);
+        warn?.Invoke(failures.Count == 0 ? "Steam 资料缺少有效头像地址" : string.Join(" / ", failures));
+        return new(name, null);
     }
 
     public static HudAvatar Decode(byte[] bytes)
