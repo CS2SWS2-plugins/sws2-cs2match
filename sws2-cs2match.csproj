@@ -1,0 +1,52 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <GenerateAssemblyInfo>true</GenerateAssemblyInfo>
+    <CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies>
+    <AssemblyName>sws2-cs2match</AssemblyName>
+    <RootNamespace>Sws2Cs2Match</RootNamespace>
+    <OutputPath>$(MSBuildThisFileDirectory)build/</OutputPath>
+    <PublishDir>$(OutputPath)publish/sws2-cs2match</PublishDir>
+    <!-- The contract repositories are cloned into the workspace by CI; keep their
+         sources out of this project's default item globs. -->
+    <DefaultItemExcludes>$(DefaultItemExcludes);sws2-cs2admin/**;tests/**</DefaultItemExcludes>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="SwiftlyS2.CS2" Version="*" ExcludeAssets="runtime" PrivateAssets="all" />
+    <!-- Avoid the vulnerable transitive MySqlConnector version in current SwiftlyS2 releases. -->
+    <PackageReference Include="MySqlConnector" Version="2.6.2" ExcludeAssets="runtime" PrivateAssets="all" />
+  </ItemGroup>
+
+  <PropertyGroup>
+    <Sws2Cs2AdminContractsProject Condition="Exists('sws2-cs2admin/contracts/Sws2Cs2Admin.Contracts.csproj')">sws2-cs2admin/contracts/Sws2Cs2Admin.Contracts.csproj</Sws2Cs2AdminContractsProject>
+    <Sws2Cs2AdminContractsProject Condition="'$(Sws2Cs2AdminContractsProject)' == ''">../sws2-cs2admin/contracts/Sws2Cs2Admin.Contracts.csproj</Sws2Cs2AdminContractsProject>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="$(Sws2Cs2AdminContractsProject)" Private="false" />
+  </ItemGroup>
+
+  <Target Name="PrepareContracts">
+    <MSBuild Projects="$(Sws2Cs2AdminContractsProject)" Targets="GetTargetPath" Properties="Configuration=$(Configuration)">
+      <Output TaskParameter="TargetOutputs" ItemName="AdminContractsTargetPath" />
+    </MSBuild>
+    <MakeDir Directories="$(OutDir)resources/exports" />
+    <Copy SourceFiles="@(AdminContractsTargetPath)" DestinationFolder="$(OutDir)" />
+    <Copy SourceFiles="@(AdminContractsTargetPath)" DestinationFolder="$(OutDir)resources/exports" />
+  </Target>
+
+  <Target Name="CopyContracts" AfterTargets="Build" DependsOnTargets="PrepareContracts" />
+
+  <Target Name="CreateZip" AfterTargets="Publish" DependsOnTargets="PrepareContracts">
+    <MakeDir Directories="$(PublishDir)resources/exports" />
+    <Copy SourceFiles="@(AdminContractsTargetPath)" DestinationFolder="$(PublishDir)" />
+    <Copy SourceFiles="@(AdminContractsTargetPath)" DestinationFolder="$(PublishDir)resources/exports" />
+    <ZipDirectory SourceDirectory="$(PublishDir)../" DestinationFile="$(OutputPath)../$(AssemblyName).zip" Overwrite="true" />
+  </Target>
+
+</Project>

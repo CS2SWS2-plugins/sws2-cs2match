@@ -22,4 +22,4 @@ obj/
 Thumbs.db
 
 # CI / local dependency checkout
-sws2-cs2menus/
+sws2-cs2admin/

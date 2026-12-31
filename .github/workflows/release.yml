@@ -1,0 +1,161 @@
+name: Release
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-main
+  cancel-in-progress: false
+
+jobs:
+  version:
+    name: Compute next stable version
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Fetch tags
+        run: git fetch --tags --force
+
+      - name: Compute next patch
+        id: version
+        run: |
+          set -euo pipefail
+          LATEST_TAG=$(git tag -l 'v*' | grep -E '^v[0-9]+[.][0-9]+[.][0-9]+$' | sort -V | tail -n 1 || true)
+          VERSION=1.0.0
+          if [ -n "$LATEST_TAG" ]; then
+            IFS=. read -r MAJOR MINOR PATCH <<< "${LATEST_TAG#v}"
+            VERSION="${MAJOR}.${MINOR}.$((PATCH + 1))"
+          fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
+  build:
+    name: Build and package
+    needs: version
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Checkout admin contracts
+        uses: actions/checkout@v4
+        with:
+          repository: CS2SWS2-plugins/sws2-cs2admin
+          ref: main
+          path: sws2-cs2admin
+          sparse-checkout: contracts
+          persist-credentials: false
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+          cache: true
+          cache-dependency-path: "**/*.csproj"
+
+      - name: Restore dependencies
+        run: dotnet restore sws2-cs2match.csproj
+
+      - name: Verify formatting and analyzers
+        run: dotnet format sws2-cs2match.sln --verify-no-changes --no-restore --severity warn
+
+      - name: Inject release version
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          sed -i -E "s/(public const string Version = )\"[^\"]*\";/\1\"${VERSION}\";/" src/VersionInfo.cs
+          grep -F "public const string Version = \"${VERSION}\";" src/VersionInfo.cs
+
+      - name: Build (warnings are errors)
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+        run: dotnet build sws2-cs2match.csproj -c Release --no-restore -warnaserror -p:Version="${VERSION}"
+
+      - name: Publish release package
+        run: dotnet publish sws2-cs2match.csproj -c Release --no-restore --no-build
+
+      - name: Rename package
+        id: package
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          SOURCE="build/sws2-cs2match.zip"
+          TARGET="build/sws2-cs2match-v${VERSION}.zip"
+          test -f "$SOURCE"
+          mv "$SOURCE" "$TARGET"
+          echo "path=${TARGET}" >> "$GITHUB_OUTPUT"
+
+      - name: Upload release package
+        uses: actions/upload-artifact@v4
+        with:
+          name: sws2-cs2match-v${{ needs.version.outputs.version }}
+          path: ${{ steps.package.outputs.path }}
+          if-no-files-found: error
+          retention-days: 14
+
+  release:
+    name: Publish GitHub Release
+    needs: [version, build]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Fetch tags
+        run: git fetch --tags --force
+
+      - name: Download package
+        uses: actions/download-artifact@v4
+        with:
+          name: sws2-cs2match-v${{ needs.version.outputs.version }}
+          path: release
+
+      - name: Prepare release notes
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          PREV_TAG=$(git tag -l 'v*' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1 || true)
+          if [ -n "$PREV_TAG" ]; then
+            COMMITS=$(git log "${PREV_TAG}..HEAD" --pretty=format:'- %s (`%h`)' -n 40 || true)
+            COMPARE="https://github.com/${GITHUB_REPOSITORY}/compare/${PREV_TAG}...v${VERSION}"
+          else
+            COMMITS=$(git log -20 --pretty=format:'- %s (`%h`)' || true)
+            COMPARE=""
+          fi
+          if [ -z "$COMMITS" ]; then COMMITS="- No commit information available."; fi
+          cat > release-notes.md <<EOF
+          ## sws2-cs2match v${VERSION}
+
+          ### Changes
+          ${COMMITS}
+
+          ### Install
+          Extract the zip into \`csgo/addons/swiftlys2/plugins/\`. Load sws2-cs2admin before sws2-cs2match.
+          EOF
+          if [ -n "$COMPARE" ]; then printf '\n**Full Changelog**: %s\n' "$COMPARE" >> release-notes.md; fi
+
+      - name: Create tag and release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          gh release create "v${VERSION}" release/*.zip --title "sws2-cs2match v${VERSION}" --notes-file release-notes.md --target "$GITHUB_SHA"
