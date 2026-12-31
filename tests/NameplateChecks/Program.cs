@@ -42,6 +42,25 @@ if (queue.Pages != 1 || queue.Entries[0].Name != "改名" || queue.Entries[0].Sl
     throw new Exception("Disconnect, rename or rejoin failed.");
 }
 
+var idle = new ControlState(MatchStage.Idle, 0, 0, false, false, false, -1);
+var registration = idle with { Stage = MatchStage.Registration, Revision = 1 };
+var signedUp = registration with { Count = 1, Joined = true };
+var starting = signedUp with { Stage = MatchStage.Starting, Revision = 2, Seconds = 10 };
+var running = starting with { Stage = MatchStage.Running, Seconds = 0 };
+var ended = idle with { Stage = MatchStage.Ended, Revision = 3, Count = 1 };
+if (idle.CanStop || registration.CanStart || !signedUp.CanStart || signedUp.CanAddBot ||
+    !(signedUp with { Test = true }).CanAddBot || !starting.CanResume || running.CanResume ||
+    !running.CanStop || running.CanStart || ended.CanStop || ended.CanStart)
+    throw new Exception("Wrong actions for match stage.");
+if (!signedUp.ShouldReleaseInput(starting) || signedUp.ShouldReleaseInput(starting with { Joined = false }) ||
+    starting.ShouldReleaseInput(running) || running.ValidFor(ended, PanelView.ConfirmStop) ||
+    signedUp.ValidFor(signedUp with { Revision = 4 }, PanelView.ConfirmStart) ||
+    signedUp.ValidFor(signedUp with { Count = 2 }, PanelView.ConfirmStart) ||
+    !starting.ValidFor(starting with { Seconds = 9 }, PanelView.ConfirmStop) ||
+    starting.ValidFor(running, PanelView.ConfirmStop))
+    throw new Exception("Stale panel confirmation or incorrect input capture.");
+Console.WriteLine("Admin control panel state checks passed.");
+
 var viewer = new QueueCursor(100);
 var spectator = new QueueCursor(101);
 viewer.SetKey(true, 100);

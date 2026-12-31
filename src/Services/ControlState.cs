@@ -1,0 +1,32 @@
+namespace Sws2Cs2Match.Services;
+
+internal enum MatchStage { Idle, Registration, Starting, Running, Ended }
+internal enum PanelView { Home, Roster, ConfirmStart, ConfirmStop }
+
+internal readonly record struct ControlState(MatchStage Stage, int Revision, int Count, bool Joined,
+    bool Test, bool ManualStart, int Seconds)
+{
+    public bool CanStart => Stage == MatchStage.Registration && Count > 0;
+    public bool CanStop => Stage is MatchStage.Registration or MatchStage.Starting or MatchStage.Running;
+    public bool CanResume => Stage == MatchStage.Starting;
+    public bool CanAddBot => Test && Stage == MatchStage.Registration;
+
+    public string Title => Stage switch
+    {
+        MatchStage.Registration => "报名中",
+        MatchStage.Starting when Seconds > 0 => $"倒计时 {Seconds} 秒",
+        MatchStage.Starting => "集合中",
+        MatchStage.Running => "比赛进行中",
+        MatchStage.Ended => "本场已结束",
+        _ => "赛前准备"
+    };
+
+    // A changing countdown must not invalidate the confirmation on every tick.
+    public bool SameRound(ControlState other) => Revision == other.Revision && Stage == other.Stage;
+
+    public bool ValidFor(ControlState next, PanelView view) =>
+        SameRound(next) && (view != PanelView.ConfirmStart || Count == next.Count);
+
+    public bool ShouldReleaseInput(ControlState next) => Stage == MatchStage.Registration &&
+        next.Joined && next.Stage is MatchStage.Starting or MatchStage.Running;
+}

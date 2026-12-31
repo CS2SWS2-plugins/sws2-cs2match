@@ -35,6 +35,7 @@ internal sealed class RaceStart(ISwiftlyCore core, StartPoint start, MatchQueue 
     private bool _active;
     private StartZoneGuard? _guard;
     public bool Running { get; private set; }
+    public int Seconds => _lastSecond;
 
     private bool Registered(IPlayer player) =>
         queue.Registered(player.PlayerID, player.SessionId, player.SteamID, player.IsFakeClient);
