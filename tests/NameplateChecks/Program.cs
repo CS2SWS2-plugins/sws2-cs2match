@@ -61,6 +61,33 @@ if (!signedUp.ShouldReleaseInput(starting) || signedUp.ShouldReleaseInput(starti
     throw new Exception("Stale panel confirmation or incorrect input capture.");
 Console.WriteLine("Admin control panel state checks passed.");
 
+var bracket = new MatchQueue { Locked = true };
+if (bracket.Join(first, out _) || bracket.Entries.Count != 0) throw new Exception("Locked signup accepted.");
+bracket.Locked = false;
+if (!bracket.Join(first, out _) || !bracket.Contains(first)) throw new Exception("Reopened signup failed.");
+var snapshot = running with { RosterVersion = bracket.Version };
+bracket.Remove(first.Slot);
+bracket.Join(first with { Session = 999 }, out _);
+var replaced = snapshot with { RosterVersion = bracket.Version };
+if (bracket.Contains(first) || snapshot.ValidFor(replaced, PanelView.ConfirmRemove) ||
+    snapshot.ValidFor(replaced, PanelView.ConfirmRestart) || snapshot.ValidFor(replaced, PanelView.Runner))
+    throw new Exception("Slot reuse or equal-size roster change was not detected.");
+var pro = new MatchRules(MatchMode.CKZ, RaceType.PRO);
+var vnl = new MatchRules(MatchMode.VNL, RaceType.NUB);
+foreach (string alias in new[] { "tp", "teleport", "undo", "pcp", "prevcp", "ncp", "nextcp" })
+{
+    if (!pro.Blocked("!" + alias, true) || !pro.Blocked("/" + alias, true) ||
+        !pro.Blocked("kz_" + alias, false) || vnl.Blocked("!" + alias, true))
+        throw new Exception("Incorrect teleport restriction " + alias);
+}
+if (pro.ModeCommand != "kz_mode CKZ" || vnl.ModeCommand != "kz_mode VNL" ||
+    default(MatchRules).ModeCommand != null || default(MatchRules).Blocked("!tp", true) ||
+    pro.Blocked("!cp", true) || pro.Blocked("!tpsound", true) || pro.Blocked("tp", true) ||
+    pro.Blocked("kz_mode CKZ", false) || !pro.Blocked("say_team \"/mode vnl\"", false) ||
+    !pro.Blocked("kz_VNL", false) || !vnl.Blocked("!CKZ", true) || vnl.Blocked("kz_mode vnl", false))
+    throw new Exception("Mode or command filtering failed.");
+Console.WriteLine("Registration lock, roster identity, mode and PRO/NUB checks passed.");
+
 var binding = new ControlBinding(100);
 var holds = new List<(Action Open, CancellationTokenSource Timer)>();
 int opens = 0;

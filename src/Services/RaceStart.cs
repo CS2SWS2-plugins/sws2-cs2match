@@ -35,6 +35,7 @@ internal sealed class RaceStart(ISwiftlyCore core, StartPoint start, MatchQueue 
     private bool _active;
     private StartZoneGuard? _guard;
     public bool Running { get; private set; }
+    public StartPoint Origin => start;
     public int Seconds => _lastSecond;
 
     private bool Registered(IPlayer player) =>
@@ -147,6 +148,7 @@ internal sealed class RaceStart(ISwiftlyCore core, StartPoint start, MatchQueue 
             if (!player.IsFakeClient)
             {
                 player.ExecuteCommand("kz_stop");
+                if (queue.Rules.ModeCommand is { } mode) player.ExecuteCommand(mode);
             }
             var move = pawn.MoveType;
             var actual = pawn.ActualMoveType;

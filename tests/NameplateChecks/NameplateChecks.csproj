@@ -11,6 +11,7 @@
     <Compile Include="../../src/Services/SteamAvatar.cs" Link="SteamAvatar.cs" />
     <Compile Include="../../src/Services/NameplateLabel.cs" Link="NameplateLabel.cs" />
     <Compile Include="../../src/Services/ControlState.cs" Link="ControlState.cs" />
+    <Compile Include="../../src/Services/MatchRules.cs" Link="MatchRules.cs" />
     <Compile Include="../../src/Services/MatchQueue.cs" Link="MatchQueue.cs" />
     <Compile Include="../../src/Services/StartClock.cs" Link="StartClock.cs" />
     <Compile Include="../../src/Services/KzProfile.cs" Link="KzProfile.cs" />

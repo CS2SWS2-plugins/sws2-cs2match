@@ -328,12 +328,12 @@ internal sealed class QueueHud(ISwiftlyCore core, MatchQueue queue, bool testMod
         {
             bool painted = false;
             int count = queue.Entries.Count;
-            Text("sw_vote_title", $"比赛等待队列  ·  {count} 人已报名");
+            Text("sw_vote_title", $"{(queue.Locked ? "报名已锁定" : "比赛等待队列")}  ·  {count} 人  ·  {queue.Rules.Summary}");
             Class("sw_root", "single-page", queue.Pages == 1);
             Class("sw_prev", "disabled", page == 0);
             Class("sw_next", "disabled", page == queue.Pages - 1);
             Text("sw_page", $"{page + 1} / {queue.Pages}");
-            Text("sw_footer", queue.Pages > 1 ? "长按 E 用鼠标翻页 · !bl 报名" : "聊天输入 !bl 报名参赛");
+            Text("sw_footer", queue.Locked ? (queue.Pages > 1 ? "报名已锁定 · 长按 E 翻页" : "报名已锁定") : queue.Pages > 1 ? "长按 E 用鼠标翻页 · !bl 报名" : "聊天输入 !bl 报名参赛");
             for (int i = 0; i < MatchQueue.PageSize; i++)
             {
                 int index = page * MatchQueue.PageSize + i;

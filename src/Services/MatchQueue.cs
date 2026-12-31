@@ -4,6 +4,12 @@ internal sealed record Runner(int Slot, ulong Session, ulong SteamId, bool Bot, 
 
 internal sealed class MatchQueue
 {
+    public bool Locked { get; set; }
+    public MatchRules Rules { get; set; }
+    public int Version { get; private set; }
+    public bool Contains(Runner runner) => _entries.Any(e => e.Slot == runner.Slot &&
+        e.Session == runner.Session && e.SteamId == runner.SteamId && e.Bot == runner.Bot);
+
     public const int PageSize = 5;
     private readonly List<Runner> _entries = [];
     public IReadOnlyList<Runner> Entries => _entries;
@@ -23,13 +29,18 @@ internal sealed class MatchQueue
             return false;
         }
 
+        if (Locked) { position = 0; return false; }
         Remove(player.Slot);
+        Version++;
         _entries.Add(player);
         position = _entries.Count;
         return true;
     }
 
-    public void Remove(int slot) => _entries.RemoveAll(e => e.Slot == slot);
+    public void Remove(int slot)
+    {
+        if (_entries.RemoveAll(e => e.Slot == slot) != 0) Version++;
+    }
 
     public void Rename(int index, string name) => _entries[index] = _entries[index] with { Name = name };
 }

@@ -50,7 +50,7 @@ internal sealed class ControlHud(int slot, CCSCustomHudLayout entity) : IDisposa
         _page = Math.Min(_page, pages - 1);
         Text("mc_title", menu.Title);
         Text("mc_map", map);
-        Text("mc_info", $"{(state.Test ? "BOT 测试" : "CS2KZ")}   ·   {state.Count} 人   ·   {(state.ManualStart ? "手动起点" : "地图起点")}");
+        Text("mc_info", $"{(state.Test ? "BOT · " : "")}{state.Rules.Summary}   ·   {state.Count} 人   ·   {(state.ManualStart ? "手动起点" : "地图起点")}");
         Text("mc_page", $"{_page + 1} / {pages}");
         Class("mc_pages", "hidden", pages == 1);
         Class("mc_prev", "disabled", _page == 0);
@@ -64,7 +64,7 @@ internal sealed class ControlHud(int slot, CCSCustomHudLayout entity) : IDisposa
             var option = menu.Options[index];
             Text(key + "_title", option.Text);
             Text(key + "_hint", option.Comment ?? "");
-            Class(key, "danger", option.Id is "stop" or "finish");
+            Class(key, "danger", option.Id is "stop" or "finish" or "remove" or "delete");
             Class(key, "primary", option.Id is "start" or "go" or "resume");
             Class(key, "disabled", !option.Enabled && !option.Id.StartsWith("runner", StringComparison.Ordinal));
         }

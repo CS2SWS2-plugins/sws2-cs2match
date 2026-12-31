@@ -41,6 +41,8 @@ public partial class Sws2Cs2Match(ISwiftlyCore core) : BasePlugin(core)
             permission: "", helpText: "将当前位置设为本场统一起点");
         _stopCommand = Core.Command.RegisterCommand("matchstop", OnStop, registerRaw: true,
             permission: "", helpText: "停止本场比赛并解除冻结");
+        _ruleCommand = Core.Command.HookClientCommand((slot, input) => FilterRaceCommand(slot, input, false));
+        _ruleChat = Core.Command.HookClientChat((slot, input, _) => FilterRaceCommand(slot, input, true));
         LoadControls();
         Core.Event.OnClientDisconnected += OnDisconnect;
         Core.Event.OnMapUnload += OnMapUnload;
@@ -177,6 +179,12 @@ public partial class Sws2Cs2Match(ISwiftlyCore core) : BasePlugin(core)
             return;
         }
 
+        if (_queue.Locked)
+        {
+            player.SendChat("管理员已锁定报名。");
+            return;
+        }
+
         IPlayer target = player;
         if (addBot)
         {
@@ -211,6 +219,7 @@ public partial class Sws2Cs2Match(ISwiftlyCore core) : BasePlugin(core)
 
     private void OnDisconnect(IOnClientDisconnectedEvent args)
     {
+        _spectate.Remove(args.PlayerId);
         Unbind(args.PlayerId);
         _panels.Remove(args.PlayerId);
         _race?.Release(args.PlayerId);
@@ -281,9 +290,9 @@ public partial class Sws2Cs2Match(ISwiftlyCore core) : BasePlugin(core)
         if (GetMatchAdmin(context) is { } player) StartRace(player);
     }
 
-    private void StartRace(IPlayer admin)
+    private void StartRace(IPlayer admin, bool restart = false)
     {
-        if (_race != null)
+        if (!restart && _race != null)
         {
             admin.SendChat(_race.Running ? "比赛正在进行。" : "比赛正在集合或倒计时。");
             return;
@@ -299,15 +308,17 @@ public partial class Sws2Cs2Match(ISwiftlyCore core) : BasePlugin(core)
             admin.SendChat("没有在线报名选手，无法开始比赛。");
             return;
         }
-        if ((_start ?? StartPoint.Find(Core)) is not { } start)
+        if ((_race?.Origin ?? _start ?? StartPoint.Find(Core)) is not { } start)
         {
-            admin.SendChat("未找到唯一的 KZ 起点。请站到起点，在面板中选择「设当前位置为起点」或输入 !matchsetstart。");
+            admin.SendChat("未找到唯一的 KZ 起点。请站到起点，在「比赛规则与起点」中选择「设当前位置为起点」或输入 !matchsetstart。");
             return;
         }
 
         _hud?.Dispose();
         _hud = null;
         _revision++;
+        _race?.Dispose();
+        Core.PlayerManager.SendChat($"{(restart ? "重新开始比赛" : "正在集合选手")}，规则 {_queue.Rules.Summary}。");
         _race = new RaceStart(Core, start, _queue, () => ResumePreparation(false));
         _race.Begin();
     }
@@ -318,6 +329,7 @@ public partial class Sws2Cs2Match(ISwiftlyCore core) : BasePlugin(core)
         _race?.Dispose();
         _race = null;
         if (_queue == null || _plates == null) return;
+        _queue.Locked = false;
         _hud = new QueueHud(Core, _queue, _plates.TestMode, () => _menus, Bound);
         _hud.Start();
         Core.PlayerManager.SendChat(manual ? "管理员已取消开赛，已解除冻结并恢复报名。" : "选手未能全部到达起点，已解除冻结并恢复报名。");
@@ -359,12 +371,15 @@ public partial class Sws2Cs2Match(ISwiftlyCore core) : BasePlugin(core)
         _hud?.Dispose();
         _hud = null;
         _queue = null;
+        _spectate.Clear();
         _suspendedQueue = null;
         _suspendedStart = null;
     }
 
     public override void Unload()
     {
+        Core.Command.UnhookClientCommand(_ruleCommand);
+        Core.Command.UnhookClientChat(_ruleChat);
         UnloadControls();
         Core.Command.UnregisterCommand(_startCommand);
         Core.Command.UnregisterCommand(_setStartCommand);

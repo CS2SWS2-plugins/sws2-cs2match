@@ -6,7 +6,7 @@ namespace Sws2Cs2Match;
 
 public partial class Sws2Cs2Match
 {
-    private sealed record OpenPanel(ulong Session, IMenuDefinition Menu, ControlState State, PanelView View);
+    private sealed record OpenPanel(ulong Session, IMenuDefinition Menu, ControlState State, PanelView View, Runner? Selected);
     private readonly Dictionary<int, OpenPanel> _panels = [];
     private CancellationTokenSource? _refresh;
     private Guid _panelCommand;
@@ -52,7 +52,8 @@ public partial class Sws2Cs2Match
             _queue != null ? MatchStage.Registration : _previous != null ? MatchStage.Ended : MatchStage.Idle;
         return new(stage, _revision, _queue?.Entries.Count ?? _previous?.Length ?? 0,
             _queue?.Registered(admin.PlayerID, admin.SessionId, admin.SteamID, false) == true,
-            _plates?.TestMode == true, _start.HasValue, _race?.Seconds ?? -1);
+            _plates?.TestMode == true, _start.HasValue, _race?.Seconds ?? -1,
+            _queue?.Version ?? 0, _queue?.Locked ?? false, _queue?.Rules ?? default);
     }
 
     private void RefreshPanels()
@@ -86,21 +87,28 @@ public partial class Sws2Cs2Match
             }
             if (state == panel.State) continue;
             bool keepView = panel.State.ValidFor(state, panel.View);
-            ShowPanel(player, menus, keepView ? panel.View : PanelView.Home);
+            ShowPanel(player, menus, keepView ? panel.View : PanelView.Home, selected: keepView ? panel.Selected : null);
         }
     }
 
-    private void ShowPanel(IPlayer admin, IMenuService menus, PanelView view, bool opening = false)
+    private void ShowPanel(IPlayer admin, IMenuService menus, PanelView view, bool opening = false, Runner? selected = null)
     {
         var state = StateFor(admin);
         string title = view switch
         {
+            PanelView.Registration => $"报名管理 · {state.Title}",
+            PanelView.Rules => "比赛规则与起点",
+            PanelView.Mode => "选择比赛模式",
+            PanelView.Type => "选择比赛类型",
+            PanelView.Runner => selected?.Name ?? "选手管理",
+            PanelView.ConfirmRemove => "确认移除选手？",
+            PanelView.ConfirmRestart => "确认重赛并清除本轮计时？",
             PanelView.Roster => state.Stage == MatchStage.Ended ? "上场选手名单" : "参赛选手",
             PanelView.ConfirmStart => "确认集合选手？",
             PanelView.ConfirmStop => state.Test ? "确认退出测试？" : "确认结束本场？",
             _ => $"比赛控制  ·  {state.Title}"
         };
-        var confirm = view is PanelView.ConfirmStart or PanelView.ConfirmStop;
+        var confirm = view is PanelView.ConfirmStart or PanelView.ConfirmStop or PanelView.ConfirmRestart or PanelView.ConfirmRemove;
         long openedAt = Environment.TickCount64;
         var builder = menus.CreateMenu(title).Id($"match.control.{view}")
             .Layout(confirm ? MenuLayout.Confirmation : MenuLayout.List)
@@ -137,34 +145,92 @@ public partial class Sws2Cs2Match
         }
 
         void Home(IPlayer p) => ShowPanel(p, menus, PanelView.Home);
-        void Roster() => Button("roster", $"选手名单  ·  {state.Count} 人", "查看报名顺位和 SteamID64",
-            p => ShowPanel(p, menus, PanelView.Roster), state.Count > 0 || state.Stage == MatchStage.Registration);
+        void Open(PanelView next, Runner? target = null) => ShowPanel(admin, menus, next, selected: target);
+        void Back(PanelView next = PanelView.Home) => Button("home", "返回", "返回上一级", _ => Open(next));
+        void Roster() => Button("roster", $"选手管理  ·  {state.Count} 人",
+            state.CanStop ? "查看名单、观战或移除选手" : "查看上场报名顺位和 SteamID64",
+            _ => Open(PanelView.Roster), state.Count > 0);
         void Stop() => Button("stop", state.Test ? "退出 Bot 测试" : "结束本场",
             state.Test ? "清除测试队列，恢复测试前的准备状态" : "解除冻结，关闭名牌和起点保护",
-            p => ShowPanel(p, menus, PanelView.ConfirmStop), destructive: true);
+            _ => Open(PanelView.ConfirmStop), destructive: true);
 
-        if (view == PanelView.Roster)
+        if (view == PanelView.Registration)
         {
-            Button("home", "返回比赛控制", state.Title, Home);
-            if (!state.Test && state.Stage == MatchStage.Registration)
-                Button("test", "切换到 Bot 测试", "暂存正式报名队列和起点，退出测试时恢复", p => SetTest(p, true));
+            Back();
+            Button("lock", state.Locked ? "重新开放报名" : "锁定报名", "保留已报名选手，只控制新报名",
+                _ => { LockRegistration(); Open(PanelView.Registration); });
+            Button("join", state.Joined ? "你已报名" : "我也参赛", "未报名的管理员开赛后进入观战",
+                p => Join(p, false), !state.Joined && !state.Locked);
+            if (state.Test)
+                Button("bot", "添加一名 Bot", "加入一个尚未报名的存活 Bot", p => Join(p, true), !state.Locked);
+            else
+                Button("test", "切换到 Bot 测试", "暂存当前名单、规则与起点", p => SetTest(p, true));
+        }
+        else if (view == PanelView.Rules)
+        {
+            Back();
+            Button("mode", $"比赛模式  ·  {state.Rules.ModeName}", "不限、CKZ 或 VNL", _ => Open(PanelView.Mode));
+            Button("type", $"比赛类型  ·  {state.Rules.Type}", "PRO 禁止检查点传送，NUB 允许", _ => Open(PanelView.Type));
+            Button("origin", state.ManualStart ? "重新设置起点" : "设当前位置为起点",
+                state.ManualStart ? "点击覆盖起点和朝向" : "默认查找地图起点", SetStart);
+        }
+        else if (view == PanelView.Mode)
+        {
+            Back(PanelView.Rules);
+            foreach (var mode in Enum.GetValues<MatchMode>())
+            {
+                var rules = state.Rules with { Mode = mode };
+                Button($"mode{mode}", rules.ModeName, mode == MatchMode.Any ? "沿用选手当前模式" : $"集合时切换至 {mode}",
+                    _ => { SetRules(rules); Open(PanelView.Rules); }, state.Rules != rules);
+            }
+        }
+        else if (view == PanelView.Type)
+        {
+            Back(PanelView.Rules);
+            foreach (var type in Enum.GetValues<RaceType>())
+            {
+                var rules = state.Rules with { Type = type };
+                Button($"type{type}", type.ToString(), type == RaceType.PRO ? "禁止检查点传送和撤销" : "允许检查点传送",
+                    _ => { SetRules(rules); Open(PanelView.Rules); }, state.Rules != rules);
+            }
+        }
+        else if (view == PanelView.Roster)
+        {
+            Back();
             IReadOnlyList<Runner> runners = _queue?.Entries ?? _previous ?? [];
             for (int i = 0; i < runners.Count; i++)
             {
                 var runner = runners[i];
-                builder.AddOption(o => o.Id($"runner{i}").Text($"{i + 1:00}   {runner.Name}")
-                    .Comment(runner.Bot ? "BOT" : $"SteamID64  {runner.SteamId}").Disabled());
+                Button($"runner{i}", $"{i + 1:00}   {runner.Name}", runner.Bot ? "BOT" : $"SteamID64  {runner.SteamId}",
+                    _ => Open(PanelView.Runner, runner), state.CanStop);
             }
+        }
+        else if (view == PanelView.Runner && selected != null)
+        {
+            Back(PanelView.Roster);
+            Button("watch", "观战选手", "切换到观察者，以第一人称跟随", p => Spectate(p, selected),
+                selected.Slot != admin.PlayerID && (state.Stage == MatchStage.Registration || !state.Joined));
+            Button("remove", "移除选手", state.Stage == MatchStage.Registration ? "取消本次报名" : "取消参赛并移到观战席",
+                _ => Open(PanelView.ConfirmRemove, selected), state.Stage == MatchStage.Registration || state.Count > 1, true);
+        }
+        else if (view == PanelView.ConfirmRemove && selected != null)
+        {
+            Button("cancel", "返回", "保留选手", _ => Open(PanelView.Runner, selected));
+            Button("delete", $"确认移除 {selected.Name}", selected.Bot ? "BOT" : $"SteamID64  {selected.SteamId}",
+                p => { RemoveRunner(p, selected); Home(p); }, destructive: true);
         }
         else if (confirm)
         {
             Button("cancel", "返回", "保持当前比赛状态", Home);
-            if (view == PanelView.ConfirmStart)
-                Button("go", $"集合 {state.Count} 人并开始倒计时", "仅传送报名选手，其他人转入观战。集合后倒计时 10 秒。", p =>
+            if (view is PanelView.ConfirmStart or PanelView.ConfirmRestart)
+            {
+                bool restart = view == PanelView.ConfirmRestart;
+                Button("go", $"集合 {state.Count} 人并开始倒计时", $"{state.Rules.Summary} · 传送已报名选手，其他人观战，倒计时 10 秒。", p =>
                 {
-                    StartRace(p);
+                    StartRace(p, restart);
                     if (_race == null) Home(p);
-                }, state.CanStart);
+                }, restart ? state.Count > 0 : state.CanStart);
+            }
             else
                 Button("finish", state.Test ? "确认退出测试" : "确认结束本场", "停止当前流程，恢复正常起点触发。",
                     p => { if (state.Test) SetTest(p, false); else StopRace(p); }, state.CanStop, true);
@@ -179,19 +245,19 @@ public partial class Sws2Cs2Match
         else if (state.Stage == MatchStage.Registration)
         {
             Button("start", "开始比赛", state.CanStart ? "确认选手人数并集合到起点" : "等待选手报名",
-                p => ShowPanel(p, menus, PanelView.ConfirmStart), state.CanStart);
-            Button("origin", state.ManualStart ? "重新设置起点" : "设当前位置为起点",
-                state.ManualStart ? "已设置手动起点，点击覆盖位置和朝向" : "默认查找地图起点，也可站到起点后点击", SetStart);
-            Button("join", state.Joined ? "你已报名" : "我也参赛", "未报名的管理员开赛后进入观战", p => Join(p, false), !state.Joined);
-            if (state.CanAddBot) Button("bot", "添加一名 Bot", "加入一个尚未报名的存活 Bot", p => Join(p, true));
-            else Roster();
+                _ => Open(PanelView.ConfirmStart), state.CanStart);
+            Button("entry", "报名管理", state.Locked ? "已锁定 · 重新开放报名" : "锁定报名、自己参赛、Bot 测试", _ => Open(PanelView.Registration));
+            Roster();
+            Button("rules", "比赛规则与起点", state.Rules.Summary, _ => Open(PanelView.Rules));
             Stop();
         }
         else
         {
             if (state.CanResume)
-                Button("resume", "取消开赛并恢复报名", "立即解除冻结，保留本场队列和起点", _ => ResumePreparation(true));
+                Button("resume", "取消开赛并恢复报名", "解除冻结并重新开放报名", _ => ResumePreparation(true));
             Roster();
+            Button("restart", "重新开始比赛", $"保留名单、起点和规则 · {state.Rules.Summary}",
+                _ => Open(PanelView.ConfirmRestart), state.Count > 0);
             Stop();
         }
 
@@ -199,12 +265,12 @@ public partial class Sws2Cs2Match
         if (_rails.TryGetValue(admin.PlayerID, out var hud))
         {
             hud.Draw(menu, Core.Engine.GlobalVars.MapName, state);
-            _panels[admin.PlayerID] = new(admin.SessionId, menu, state, view);
+            _panels[admin.PlayerID] = new(admin.SessionId, menu, state, view, selected);
             return;
         }
         var result = opening ? menus.Open(admin, menu) : menus.ReplaceCurrent(admin, menu);
         if (result == MenuOpenResult.Opened)
-            _panels[admin.PlayerID] = new(admin.SessionId, menu, state, view);
+            _panels[admin.PlayerID] = new(admin.SessionId, menu, state, view, selected);
         else admin.SendChat("比赛控制面板打开失败，请检查菜单服务。");
     }
 
