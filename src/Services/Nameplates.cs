@@ -6,15 +6,19 @@ using SwiftlyS2.Shared.SchemaDefinitions;
 
 namespace Sws2Cs2Match.Services;
 
-internal sealed class Nameplates(ISwiftlyCore core) : IDisposable
+internal sealed class Nameplates(ISwiftlyCore core, bool testMode = false) : IDisposable
 {
+    public bool TestMode { get; } = testMode;
+
+    public int Count => _plates.Count;
+
     private readonly HttpClient _http = new(new HttpClientHandler { MaxConnectionsPerServer = 4 })
     {
         Timeout = TimeSpan.FromSeconds(10),
         MaxResponseContentBufferSize = 512 * 1024
     };
     private readonly CancellationTokenSource _stop = new();
-    private readonly Dictionary<ulong, Task<Layer[]>> _avatars = [];
+    private readonly Dictionary<ulong, Task<SteamProfile?>> _avatars = [];
     private readonly Dictionary<int, Plate> _plates = [];
     private CancellationTokenSource? _timer;
 
@@ -24,19 +28,20 @@ internal sealed class Nameplates(ISwiftlyCore core) : IDisposable
         Refresh();
     }
 
-    private async Task<Layer[]> LoadAvatar(ulong id, CancellationToken token)
+    private async Task<SteamProfile?> LoadAvatar(ulong id, CancellationToken token)
     {
         try
         {
-            return await Avatar.Fetch(_http, id, token).ConfigureAwait(false);
+            return await Avatar.FetchWithRetry(_http, id, token).ConfigureAwait(false);
         }
         catch (Exception ex)
         {
             if (!token.IsCancellationRequested)
             {
-                core.Logger.LogWarning(ex, "Steam avatar unavailable for {SteamId}", id);
+                core.Logger.LogWarning("Steam 资料加载失败，使用本地头像。SteamID {SteamId}，原因 {Reason}",
+                    id, ex is OperationCanceledException ? "请求超时" : ex.Message);
             }
-            return [];
+            return null;
         }
     }
 
@@ -51,7 +56,7 @@ internal sealed class Nameplates(ISwiftlyCore core) : IDisposable
         var connected = new HashSet<ulong>();
         foreach (var player in core.PlayerManager.GetAllPlayers())
         {
-            if (!player.IsValid || player.IsFakeClient || player.SteamID == 0)
+            if (!player.IsValid || !Avatar.IncludePlayer(TestMode, player.IsFakeClient, player.SteamID))
             {
                 continue;
             }
@@ -64,16 +69,29 @@ internal sealed class Nameplates(ISwiftlyCore core) : IDisposable
                 continue;
             }
 
-            if (!_avatars.TryGetValue(id, out var task))
+            SteamProfile? profile = null;
+            if (!TestMode)
             {
-                _avatars[id] = task = LoadAvatar(id, _stop.Token);
+                if (!_avatars.TryGetValue(id, out var task))
+                {
+                    _avatars[id] = task = LoadAvatar(id, _stop.Token);
+                }
+                if (task.IsCompletedSuccessfully)
+                {
+                    profile = task.Result;
+                }
             }
 
             int slot = player.PlayerID;
             stale.Remove(slot);
             uint body = identity.EntityHandle.Raw;
-            string name = string.Concat(player.Name.Where(c => !char.IsControl(c))).Trim();
-            bool loaded = task.IsCompletedSuccessfully && task.Result.Length > 0;
+            string display = profile is { Name.Length: > 0 } ? profile.Name : player.Name;
+            string name = string.Concat(display.Where(c => !char.IsControl(c))).Trim();
+            if (name.Length == 0)
+            {
+                name = player.IsFakeClient ? $"Bot {slot + 1}" : $"#{slot + 1}";
+            }
+            bool loaded = profile is not null;
             float height = Math.Clamp(pawn.ViewOffset.Z.Value, 46f, 64f);
             try
             {
@@ -83,16 +101,10 @@ internal sealed class Nameplates(ISwiftlyCore core) : IDisposable
                     plate?.Remove();
                     _plates[slot] = plate = new Plate(body, player.SessionId, name, loaded);
                     Add(plate, pawn, slot, origin, height, new Layer(name, 255, 255, 255), 16f, false);
-                    if (loaded)
+                    var layers = profile?.Layers ?? Avatar.Local(player.IsFakeClient ? (ulong)slot : id);
+                    foreach (var layer in layers)
                     {
-                        foreach (var layer in task.Result)
-                        {
-                            Add(plate, pawn, slot, origin, height, layer, 30f, true);
-                        }
-                    }
-                    else
-                    {
-                        Add(plate, pawn, slot, origin, height, new Layer($"#{slot + 1}", 83, 218, 255), 25f, false);
+                        Add(plate, pawn, slot, origin, height, layer, 30f, true);
                     }
                     plate.Height = height;
                 }

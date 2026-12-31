@@ -27,10 +27,53 @@ for (int y = 0; y < 16; y++)
     }
 }
 
+if (Avatar.IncludePlayer(false, true, 0) || Avatar.IncludePlayer(false, true, 123) ||
+    !Avatar.IncludePlayer(true, true, 0) || !Avatar.IncludePlayer(false, false, 123) ||
+    Avatar.IncludePlayer(true, false, 0))
+{
+    throw new Exception("Bot and human eligibility mismatch.");
+}
+
+var portraits = new List<Layer[]>();
+for (ulong slot = 0; slot < 64; slot++)
+{
+    var portrait = Avatar.Local(slot);
+    CheckMasks(portrait);
+    if (portraits.Any(previous => previous.SequenceEqual(portrait)) || !portrait.SequenceEqual(Avatar.Local(slot)))
+    {
+        throw new Exception($"Duplicate or unstable bot portrait for slot {slot}.");
+    }
+    portraits.Add(portrait);
+}
+
+var handler = new FakeSteam(image);
+using (var client = new HttpClient(handler))
+{
+    var result = await Avatar.FetchWithRetry(client, 123, CancellationToken.None, TimeSpan.Zero);
+    if (handler.Requests != 3 || result.Name != "测试玩家" || !layers.SequenceEqual(result.Layers))
+    {
+        throw new Exception("Timeout recovery or Steam profile parsing failed.");
+    }
+}
+
+var offline = new FakeSteam(null);
+using (var client = new HttpClient(offline))
+{
+    try
+    {
+        await Avatar.FetchWithRetry(client, 123, CancellationToken.None, TimeSpan.Zero);
+        throw new Exception("Expected timeout.");
+    }
+    catch (OperationCanceledException) when (offline.Requests == 2)
+    {
+        // One initial request and one retry only.
+    }
+}
+
 if (args.Length > 0)
 {
     using var http = new HttpClient();
-    CheckMasks(await Avatar.Fetch(http, ulong.Parse(args[0]), CancellationToken.None));
+    CheckMasks((await Avatar.Fetch(http, ulong.Parse(args[0]), CancellationToken.None)).Layers);
 }
 Console.WriteLine("Avatar checks passed.");
 
@@ -49,5 +92,26 @@ static void CheckMasks(Layer[] layers)
         {
             Pixel(layers, x, y);
         }
+    }
+}
+
+internal sealed class FakeSteam(byte[]? image) : HttpMessageHandler
+{
+    public int Requests { get; private set; }
+
+    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
+    {
+        Requests++;
+        if (Requests == 1 || image is null)
+        {
+            throw new TaskCanceledException("Simulated Steam timeout");
+        }
+
+        return Task.FromResult(new HttpResponseMessage
+        {
+            Content = request.RequestUri!.Host == "steamcommunity.com"
+                ? new StringContent("<profile><steamID><![CDATA[测试玩家]]></steamID><avatarIcon>https://avatars.steamstatic.com/test.jpg</avatarIcon></profile>")
+                : new ByteArrayContent(image)
+        });
     }
 }
