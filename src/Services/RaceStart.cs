@@ -33,6 +33,7 @@ internal sealed class RaceStart(ISwiftlyCore core, StartPoint start, MatchQueue 
     private long _nextTeamCheck;
     private int _lastSecond = -1;
     private bool _active;
+    private StartZoneGuard? _guard;
     public bool Running { get; private set; }
 
     private bool Registered(IPlayer player) =>
@@ -107,6 +108,8 @@ internal sealed class RaceStart(ISwiftlyCore core, StartPoint start, MatchQueue 
             int seconds = _clock.Seconds;
             if (phase == StartPhase.Go)
             {
+                _guard = new StartZoneGuard(core, queue);
+                _guard.Begin();
                 StopHolding();
                 Running = true;
                 core.PlayerManager.SendCenterHTML(StartClock.Message(0), 1500);
@@ -170,6 +173,7 @@ internal sealed class RaceStart(ISwiftlyCore core, StartPoint start, MatchQueue 
 
     public void Release(int slot)
     {
+        if (Running) _guard?.Forget(slot);
         if (!_held.Remove(slot, out var state)) return;
         try
         {
@@ -201,5 +205,10 @@ internal sealed class RaceStart(ISwiftlyCore core, StartPoint start, MatchQueue 
         }
     }
 
-    public void Dispose() => StopHolding();
+    public void Dispose()
+    {
+        StopHolding();
+        _guard?.Dispose();
+        _guard = null;
+    }
 }

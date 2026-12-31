@@ -42,3 +42,23 @@ internal sealed class StartClock(long nowMs)
         return $"<font color='#FFFFFF'>比赛即将开始</font><br><font class='fontSize-xxl' color='{color}'><b>{seconds}</b></font>";
     }
 }
+
+internal sealed class StartSignals
+{
+    private readonly Dictionary<int, (ulong Session, int Tick, uint Zone)> _leaves = [];
+
+    // MurmurHash2LowerCase("Buttons.snd9", 0x53524332), CS2KZ v0.0.205.
+    public static bool IsStart(uint hash, int source, int guid, int seed) =>
+        hash == 0x6e514f76 && source == -1 && guid == seed;
+
+    public void Leave(int slot, ulong session, int tick, uint zone) => _leaves[slot] = (session, tick, zone);
+
+    public uint? Take(int slot, ulong session, int tick) =>
+        _leaves.Remove(slot, out var last) && last.Session == session && last.Tick == tick ? last.Zone : null;
+
+    public static bool CanProtect(uint? raw, bool namedStart, ICollection<uint> attached) =>
+        namedStart ? attached.Count > 0 : raw.HasValue && attached.Contains(raw.Value);
+
+    public void Forget(int slot) => _leaves.Remove(slot);
+    public void Clear() => _leaves.Clear();
+}

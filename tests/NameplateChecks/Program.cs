@@ -166,6 +166,29 @@ if (clock.Update(4100, 1, 2) != StartPhase.Gathering ||
 }
 Console.WriteLine("Race admission and start phase checks passed.");
 
+var signals = new StartSignals();
+if (!StartSignals.IsStart(0x6e514f76, -1, 4, 4) || StartSignals.IsStart(0, -1, 4, 4) ||
+    StartSignals.IsStart(0x6e514f76, 2, 4, 4) || StartSignals.IsStart(0x6e514f76, -1, 4, 5))
+    throw new Exception("Unexpected timer signal accepted.");
+signals.Leave(1, 10, 100, 42);
+signals.Leave(2, 20, 100, 43);
+if (signals.Take(1, 10, 100) != 42 || signals.Take(1, 10, 100) != null ||
+    signals.Take(2, 20, 100) != 43) throw new Exception("Crossed or replayed start signal.");
+signals.Leave(1, 10, 100, 42);
+signals.Leave(2, 20, 100, 43);
+if (signals.Take(1, 11, 100) != null || signals.Take(2, 20, 101) != null)
+    throw new Exception("Reused slot or stale trigger accepted.");
+signals.Leave(1, 10, 100, 42);
+signals.Forget(1);
+if (signals.Take(1, 10, 100) != null) throw new Exception("Disconnect retained a start signal.");
+signals.Leave(1, 10, 100, 42);
+signals.Clear();
+if (signals.Take(1, 10, 100) != null || StartSignals.CanProtect(null, false, [42]) ||
+    StartSignals.CanProtect(43, false, [42]) || StartSignals.CanProtect(null, true, []) ||
+    !StartSignals.CanProtect(42, false, [42]) || !StartSignals.CanProtect(null, true, [42]))
+    throw new Exception("Start protection leaked between races or zones.");
+Console.WriteLine("Start zone signal checks passed.");
+
 sealed class ProfileFixture : HttpMessageHandler
 {
     public bool ServeAlternate { get; init; }
