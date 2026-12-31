@@ -8,6 +8,7 @@
   <ItemGroup>
     <Compile Include="../../src/Services/NameplateLabel.cs" Link="NameplateLabel.cs" />
     <Compile Include="../../src/Services/MatchQueue.cs" Link="MatchQueue.cs" />
+    <Compile Include="../../src/Services/StartClock.cs" Link="StartClock.cs" />
     <Compile Include="../../src/Services/HudAvatar.cs" Link="HudAvatar.cs" />
     <PackageReference Include="StbImageSharp" Version="2.30.15" />
   </ItemGroup>

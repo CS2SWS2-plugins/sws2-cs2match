@@ -9,6 +9,10 @@ internal sealed class MatchQueue
     public IReadOnlyList<Runner> Entries => _entries;
     public int Pages => Math.Max(1, (_entries.Count + PageSize - 1) / PageSize);
 
+    public bool Registered(int slot, ulong session, ulong steamId, bool bot) =>
+        _entries.Any(e => e.Slot == slot && e.Session == session && e.Bot == bot &&
+            (bot || (steamId != 0 && e.SteamId == steamId)));
+
     public bool Join(Runner player, out int position)
     {
         int existing = _entries.FindIndex(e => (e.Slot == player.Slot && e.Session == player.Session) ||

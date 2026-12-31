@@ -58,3 +58,39 @@ if (args.Length > 0)
     CheckImage(await HudAvatar.Download(http, ulong.Parse(args[0]), CancellationToken.None));
 }
 Console.WriteLine("Registration and HUD avatar checks passed.");
+
+for (int i = 0; i < 10; i++)
+{
+    if (StartClock.Remaining(i * 1000) != 10 - i || StartClock.Remaining(i * 1000 + 999) != 10 - i)
+    {
+        throw new Exception("Countdown boundary error.");
+    }
+}
+if (StartClock.Remaining(10000) != 0 || StartClock.Remaining(15000) != 0 ||
+    !StartClock.Message(0).Contains("GO!") || !StartClock.Message(3).Contains("#FF5252"))
+{
+    throw new Exception("Incorrect start display.");
+}
+Console.WriteLine("Countdown checks passed.");
+
+if (!queue.Registered(3, 50, 123, false) || queue.Registered(3, 41, 123, false) ||
+    queue.Registered(3, 50, 456, false) || queue.Registered(3, 50, 123, true) ||
+    !queue.Registered(10, 0, 0, true) || queue.Registered(21, 0, 0, true))
+{
+    throw new Exception("Race admission must match the current registration.");
+}
+
+var clock = new StartClock(100);
+if (clock.Update(4100, 1, 2) != StartPhase.Gathering ||
+    clock.Update(4200, 2, 2) != StartPhase.Countdown || clock.Seconds != 10 ||
+    clock.Update(13200, 2, 2) != StartPhase.Countdown || clock.Seconds != 1 ||
+    clock.Update(13500, 1, 2) != StartPhase.Gathering ||
+    clock.Update(14500, 2, 2) != StartPhase.Countdown || clock.Seconds != 10 ||
+    clock.Update(24499, 1, 1) != StartPhase.Countdown ||
+    clock.Update(24500, 1, 1) != StartPhase.Go ||
+    new StartClock(0).Update(5000, 0, 1) != StartPhase.Cancelled ||
+    new StartClock(0).Update(1, 0, 0) != StartPhase.Cancelled)
+{
+    throw new Exception("Incorrect gathering, cancellation or synchronized release.");
+}
+Console.WriteLine("Race admission and start phase checks passed.");

@@ -108,7 +108,7 @@ jobs:
           VERSION: ${{ needs.version.outputs.version }}
         run: dotnet build sws2-cs2match.csproj -c Release --no-restore -warnaserror -p:Version="${VERSION}"
 
-      - name: Check nameplates, registration and HUD avatars
+      - name: Check nameplates, registration, HUD avatars and race start
         run: dotnet run --project tests/NameplateChecks/NameplateChecks.csproj -c Release
 
       - name: Publish test package
