@@ -21,6 +21,8 @@ internal sealed class QueueHud(ISwiftlyCore core, MatchQueue queue, bool testMod
     private readonly Dictionary<int, QueueCursor> _viewers = [];
     private readonly List<PagePanel> _panels = [];
     private CancellationTokenSource? _timer;
+    private Task<int>? _mapId;
+    private long _mapRetry;
     private long _retryAt;
     private bool _warned;
 
@@ -163,7 +165,7 @@ internal sealed class QueueHud(ISwiftlyCore core, MatchQueue queue, bool testMod
             cached = (runner.Session, runner.SteamId, Lookup(runner.SteamId, _stop.Token), Environment.TickCount64 + 60000);
             _profiles[runner.Slot] = cached;
         }
-        else if (cached.Task.IsCompletedSuccessfully && cached.Task.Result == KzProfile.Failed &&
+        else if (cached.Task.IsCompletedSuccessfully && cached.Task.Result.Incomplete &&
             Environment.TickCount64 >= cached.RetryAt)
         {
             cached.Task = Lookup(runner.SteamId, _stop.Token);
@@ -173,17 +175,28 @@ internal sealed class QueueHud(ISwiftlyCore core, MatchQueue queue, bool testMod
         return cached.Task.IsCompletedSuccessfully ? cached.Task.Result : KzProfile.Loading;
     }
 
-    private async Task<KzProfile> Lookup(ulong id, CancellationToken token)
+    private Task<KzProfile> Lookup(ulong id, CancellationToken token)
+    {
+        if (_mapId == null || (_mapId.IsCompletedSuccessfully && _mapId.Result == 0 && Environment.TickCount64 >= _mapRetry))
+        {
+            _mapRetry = Environment.TickCount64 + 60000;
+            _mapId = ResolveMap(core.Engine.GlobalVars.MapName.ToString(), token);
+        }
+        return KzProfile.Fetch(_http, id, _mapId, token,
+            ex => core.Logger.LogWarning("CS2KZ 选手资料查询失败，SteamID64 {Id}，{Reason}", id, ex.Message));
+    }
+
+    private async Task<int> ResolveMap(string map, CancellationToken token)
     {
         try
         {
-            return await KzProfile.Fetch(_http, id, token).ConfigureAwait(false);
+            return await KzProfile.Map(_http, map, token).ConfigureAwait(false);
         }
         catch (Exception ex)
         {
             if (!token.IsCancellationRequested)
-                core.Logger.LogWarning("CS2KZ 评分查询失败，SteamID64 {Id}，{Reason}", id, ex.Message);
-            return KzProfile.Failed;
+                core.Logger.LogWarning("CS2KZ 地图查询失败，{Map}，{Reason}", map, ex.Message);
+            return 0;
         }
     }
 
@@ -279,15 +292,13 @@ internal sealed class QueueHud(ISwiftlyCore core, MatchQueue queue, bool testMod
 
                 var entry = queue.Entries[index];
                 var data = profile(entry);
-                Text(row + "_text", entry.Name);
+                Text(row + "_text", $"{index + 1:00}   {entry.Name}");
                 Text(row + "_comment", entry.Bot ? "模拟选手 · BOT" : $"SteamID64: {entry.SteamId}");
-                Text(row + "_votes", $"{index + 1:00}");
-                Text(row + "_percent", "顺位");
                 Text(row + "_ckz_badge", $"CKZ  {data.Ckz}");
                 Text(row + "_vnl_badge", $"VNL  {data.Vnl}");
                 Class(row + "_ckz_badge", "tier-green", true);
                 Class(row + "_vnl_badge", "tier-amber", true);
-                Class(row + "_vote_stat", "hidden", false);
+                Class(row + "_vote_stat", "hidden", true);
                 Class(row + "_vote_meta", "hidden", false);
                 Class(row + "_comment", "hidden", false);
                 Class(row + "_thumbnail", "hidden", true);

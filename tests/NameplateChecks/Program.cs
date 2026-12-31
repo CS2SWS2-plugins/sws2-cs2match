@@ -60,48 +60,51 @@ viewer.SetKey(true, 33000);
 if (viewer.Refresh(1, false, 33500) || viewer.Page != 0 || viewer.Refresh(2, false, 34000))
     throw new Exception("Removed page or stale capture.");
 
-var titles = new[] { "New", "Beginner", "Casual", "Regular", "Skilled", "Expert", "Semipro", "Pro", "Master", "Legend" };
-double[] cutoffs = [0, 1, 5000, 10000, 15000, 20000, 25000, 30000, 35000, 37500];
-for (int i = 0; i < cutoffs.Length; i++)
+const ulong sampleId = 76561197960265731;
+const string sample = """{"id":"STEAM_1:1:1","ckz_rating":0,"vnl_rating":4786.66649}""";
+const string empty = """{"total":0,"values":[]}""";
+const string run = """{"total":2,"values":[{"player":{"id":"STEAM_1:1:1"},"map":{"id":77},"course":{"name":"Main"},"mode":"vanilla","time":126.953125}]}""";
+
+static async Task<KzProfile> Query(string player, string classic, string vanilla, int map = 77)
 {
-    if (!KzProfile.Rating(cutoffs[i]).StartsWith(titles[i] + " ") ||
-        i > 1 && !KzProfile.Rating(cutoffs[i] - 0.01).StartsWith(titles[i - 1] + " "))
-        throw new Exception("Wrong CS2KZ level boundary.");
+    using var http = new HttpClient(new ProfileFixture(player, classic, vanilla));
+    return await KzProfile.Fetch(http, sampleId, Task.FromResult(map), default, _ => { });
 }
 
-const ulong sampleId = 76561197960265731;
-const string sample = """{"id":"STEAM_1:1:1","ckz_rating":0,"vnl_rating":4786.66649,"vnl_rank":478}""";
-using (var http = new HttpClient(new ProfileFixture(sample)))
+var expected = new KzProfile("0分 · PB 未完成", "4,786分 · PB 02:06.953");
+if (await Query(sample, empty, run) != expected) throw new Exception("Incorrect score or map PB.");
+foreach (var invalid in new[] { run.Replace("vanilla", "classic"), run.Replace("Main", "Bonus"),
+    run.Replace("77", "79"), run.Replace("1:1:1", "1:1:2"), run.Replace("126.953125", "0"),
+    """{"total":2,"values":[]}""", "timeout", "{}" })
 {
-    if (await KzProfile.Fetch(http, sampleId, default) != new KzProfile("New 0", "Beginner 4,786"))
-        throw new Exception("Incorrect mode, rating or title.");
+    var result = await Query(sample, empty, invalid);
+    if (result.Ckz != expected.Ckz || result.Vnl != "4,786分 · PB 没有查询到" || !result.Incomplete)
+        throw new Exception("Invalid run treated as a completion or an unfinished run.");
+}
+if ((await Query(sample, empty, empty, 0)).Ckz != "0分 · PB 没有查询到" ||
+    (await Query(sample.Replace("1:1:1", "1:1:2"), empty, run)).Vnl != "没有查询到 · PB 02:06.953" ||
+    (await Query(sample, empty, run.Replace("126.953125", "3599.9999"))).Vnl != "4,786分 · PB 60:00.000")
+    throw new Exception("Missing map, wrong player or rounding failure.");
+using (var http = new HttpClient(new ProfileFixture(sample, empty, run)))
+{
+    if (await KzProfile.Map(http, "workshop/123/kz_moss.vpk", default) != 77)
+        throw new Exception("Unexpected workshop map.");
     try
     {
-        await KzProfile.Fetch(http, sampleId + 1, default);
-        throw new Exception("Wrong account accepted.");
+        await KzProfile.Map(http, "kz_other", default);
+        throw new Exception("Mismatched map was accepted.");
     }
     catch (InvalidDataException) { }
 }
-using (var http = new HttpClient(new ProfileFixture(sample.Replace("4786.66649", "null"))))
-    if (await KzProfile.Fetch(http, sampleId, default) != new KzProfile("New 0", "暂无记录"))
-        throw new Exception("Missing mode confused with zero points.");
-using (var http = new HttpClient(new ProfileFixture("", System.Net.HttpStatusCode.NotFound)))
-    if (await KzProfile.Fetch(http, sampleId, default) != KzProfile.Missing)
-        throw new Exception("Missing profile confused with failed lookup.");
-using (var http = new HttpClient(new ProfileFixture("", System.Net.HttpStatusCode.GatewayTimeout)))
-{
-    try
-    {
-        await KzProfile.Fetch(http, sampleId, default);
-        throw new Exception("Timeout confused with a profile.");
-    }
-    catch (HttpRequestException) { }
-}
 if (args.Length == 1)
 {
-    using var http = new HttpClient(new ProfileFixture(File.ReadAllText(args[0])));
+    string dir = Path.GetDirectoryName(args[0])!;
+    using var http = new HttpClient(new ProfileFixture(File.ReadAllText(args[0]),
+        File.ReadAllText(Path.Combine(dir, "classic.pb")), File.ReadAllText(Path.Combine(dir, "vanilla.pb")),
+        File.ReadAllText(Path.Combine(dir, "kz_moss.data"))));
     var id = ulong.Parse(Path.GetFileNameWithoutExtension(args[0]));
-    Console.WriteLine(await KzProfile.Fetch(http, id, default));
+    var profile = await KzProfile.Fetch(http, id, KzProfile.Map(http, "kz_moss", default), default, ex => throw ex);
+    Console.WriteLine(profile);
 }
 Console.WriteLine("Registration and CS2KZ profile checks passed.");
 
@@ -187,11 +190,23 @@ if (blocks.Deny(42, 103) || blocks.Deny(42, 102) || blocks.Drain().Any())
     throw new Exception("Start protection leaked between races.");
 Console.WriteLine("Start zone signal checks passed.");
 
-sealed class ProfileFixture(string json, System.Net.HttpStatusCode code = System.Net.HttpStatusCode.OK) : HttpMessageHandler
+sealed class ProfileFixture(string player, string classic, string vanilla,
+    string map = """{"id":77,"name":"kz_moss","state":"approved","courses":[{"name":"Main"}]}""") : HttpMessageHandler
 {
     protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
-        if (request.RequestUri?.Host != "api.cs2kz.org") throw new Exception("Unexpected profile host.");
-        return Task.FromResult(new HttpResponseMessage(code) { Content = new StringContent(json) });
+        var uri = request.RequestUri!;
+        if (uri.Host != "api.cs2kz.org") throw new Exception("Unexpected profile host.");
+        string json = uri.AbsolutePath switch
+        {
+            "/maps/kz_moss" or "/maps/kz_other" => map,
+            "/records" when uri.Query.Contains("&map=77&course=Main&mode=") &&
+                uri.Query.EndsWith("&sort_by=time&sort_order=ascending&limit=1") =>
+                uri.Query.Contains("mode=classic") ? classic : vanilla,
+            _ when uri.AbsolutePath.StartsWith("/players/") => player,
+            _ => throw new Exception("Unexpected query.")
+        };
+        if (json == "timeout") throw new TaskCanceledException();
+        return Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content = new StringContent(json) });
     }
 }
