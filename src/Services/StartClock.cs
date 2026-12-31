@@ -56,9 +56,57 @@ internal sealed class StartSignals
     public uint? Take(int slot, ulong session, int tick) =>
         _leaves.Remove(slot, out var last) && last.Session == session && last.Tick == tick ? last.Zone : null;
 
-    public static bool CanProtect(uint? raw, bool namedStart, ICollection<uint> attached) =>
-        namedStart ? attached.Count > 0 : raw.HasValue && attached.Contains(raw.Value);
-
     public void Forget(int slot) => _leaves.Remove(slot);
     public void Clear() => _leaves.Clear();
+}
+
+internal static class StartFilter
+{
+    // Accept only the ABI declared by official CS2KZ v0.0.205.
+    public static int? Index(string data, bool windows)
+    {
+        var block = System.Text.RegularExpressions.Regex.Match(data,
+            @"""PassesTriggerFilters""\s*\{(?<fields>[^{}]*)\}");
+        var fields = block.Groups["fields"].Value;
+        var platform = windows ? "windows" : "linux";
+        int expected = windows ? 271 : 272;
+        return System.Text.RegularExpressions.Regex.IsMatch(fields, $@"""{platform}""\s*""{expected}""")
+            ? expected : null;
+    }
+}
+
+internal sealed class StartBlocks
+{
+    private readonly Dictionary<(nint Zone, nint Pawn), int> _pairs = [];
+    private readonly HashSet<int> _reported = [];
+    private readonly List<int> _pending = [];
+
+    public void Add(int slot, nint zone, nint pawn) => _pairs[(zone, pawn)] = slot;
+
+    public bool Deny(nint zone, nint pawn)
+    {
+        if (!_pairs.TryGetValue((zone, pawn), out int slot)) return false;
+        if (_reported.Add(slot)) _pending.Add(slot);
+        return true;
+    }
+
+    public IEnumerable<int> Drain()
+    {
+        foreach (int slot in _pending) yield return slot;
+        _pending.Clear();
+    }
+
+    public void Forget(int slot)
+    {
+        foreach (var pair in _pairs.Where(p => p.Value == slot).ToArray()) _pairs.Remove(pair.Key);
+        _reported.Remove(slot);
+        _pending.Remove(slot);
+    }
+
+    public void Clear()
+    {
+        _pairs.Clear();
+        _reported.Clear();
+        _pending.Clear();
+    }
 }

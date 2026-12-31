@@ -183,10 +183,33 @@ signals.Forget(1);
 if (signals.Take(1, 10, 100) != null) throw new Exception("Disconnect retained a start signal.");
 signals.Leave(1, 10, 100, 42);
 signals.Clear();
-if (signals.Take(1, 10, 100) != null || StartSignals.CanProtect(null, false, [42]) ||
-    StartSignals.CanProtect(43, false, [42]) || StartSignals.CanProtect(null, true, []) ||
-    !StartSignals.CanProtect(42, false, [42]) || !StartSignals.CanProtect(null, true, [42]))
-    throw new Exception("Start protection leaked between races or zones.");
+if (signals.Take(1, 10, 100) != null) throw new Exception("Leaked start signal.");
+const string gameData = """
+    "PassesTriggerFilters"
+    {
+        "windows" "271"
+        "linux" "272"
+    }
+    """;
+if (StartFilter.Index(gameData, false) != 272 || StartFilter.Index(gameData, true) != 271 ||
+    StartFilter.Index(gameData.Replace("272", "273"), false) != null ||
+    StartFilter.Index(gameData.Replace("PassesTriggerFilters", "Other"), false) != null)
+    throw new Exception("Incorrect CS2KZ filter configuration accepted.");
+
+var blocks = new StartBlocks();
+if (blocks.Deny(42, 101)) throw new Exception("First start blocked.");
+blocks.Add(0, 42, 101);
+if (!blocks.Deny(42, 101) || !blocks.Deny(42, 101) || blocks.Deny(42, 102) ||
+    blocks.Deny(43, 101) || !blocks.Drain().SequenceEqual([0]) || blocks.Drain().Any())
+    throw new Exception("Repeated start, other runner or unrelated zone handled incorrectly.");
+blocks.Add(1, 42, 102);
+blocks.Forget(0);
+blocks.Add(0, 42, 103);
+if (blocks.Deny(42, 101) || !blocks.Deny(42, 103) || !blocks.Deny(42, 102))
+    throw new Exception("Player replacement affected another runner.");
+blocks.Clear();
+if (blocks.Deny(42, 103) || blocks.Deny(42, 102) || blocks.Drain().Any())
+    throw new Exception("Start protection leaked between races.");
 Console.WriteLine("Start zone signal checks passed.");
 
 sealed class ProfileFixture : HttpMessageHandler
