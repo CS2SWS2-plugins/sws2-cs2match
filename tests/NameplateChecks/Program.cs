@@ -51,11 +51,46 @@ static void CheckImage(HudAvatar image)
     }
 }
 
+var viewer = new QueueCursor(100);
+var spectator = new QueueCursor(101);
+viewer.SetKey(true, 100);
+viewer.Click("sw_next", 2, 299);
+if (viewer.Page != 0 || !viewer.Refresh(2, false, 300)) throw new Exception("Hold threshold.");
+viewer.Click("sw_next", 2, 301);
+viewer.Click("sw_next", 2, 302);
+viewer.SetKey(false, 303);
+viewer.Click("sw_prev", 2, 304);
+if (viewer.Refresh(3, false, 30000) || viewer.Page != 1 || spectator.Page != 0)
+    throw new Exception("Pages must remain independent and stationary.");
+viewer.SetKey(true, 31000);
+if (viewer.Refresh(3, true, 31500) || viewer.Refresh(3, false, 32000) || viewer.Page != 1)
+    throw new Exception("Menu must release the pointer.");
+viewer.SetKey(true, 33000);
+if (viewer.Refresh(1, false, 33500) || viewer.Page != 0 || viewer.Refresh(2, false, 34000))
+    throw new Exception("Removed page or stale capture.");
+
 CheckImage(HudAvatar.Local(1));
+using (var handler = new ProfileFixture())
+using (var http = new HttpClient(handler))
+{
+    try
+    {
+        await HudAvatar.Download(http, 999, CancellationToken.None);
+        throw new Exception("Wrong account accepted.");
+    }
+    catch (InvalidDataException) { }
+    if (handler.Files.Count != 0) throw new Exception("Fetched another player's avatar.");
+    var result = await HudAvatar.Download(http, 123, CancellationToken.None);
+    if (result.Name != "KZ 玩家" || result.Avatar != null ||
+        !handler.Files.SequenceEqual(["_full.jpg", "_medium.jpg"]))
+        throw new Exception("Unexpected CDN order or profile fallback.");
+}
 if (args.Length > 0)
 {
     using var http = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false });
-    CheckImage(await HudAvatar.Download(http, ulong.Parse(args[0]), CancellationToken.None));
+    var profile = await HudAvatar.Download(http, ulong.Parse(args[0]), CancellationToken.None);
+    if (string.IsNullOrWhiteSpace(profile.Name)) throw new Exception("Missing Steam name.");
+    CheckImage(profile.Avatar ?? throw new Exception("Missing Steam avatar."));
 }
 Console.WriteLine("Registration and HUD avatar checks passed.");
 
@@ -94,3 +129,25 @@ if (clock.Update(4100, 1, 2) != StartPhase.Gathering ||
     throw new Exception("Incorrect gathering, cancellation or synchronized release.");
 }
 Console.WriteLine("Race admission and start phase checks passed.");
+
+sealed class ProfileFixture : HttpMessageHandler
+{
+    public List<string> Files { get; } = [];
+
+    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+    {
+        var uri = request.RequestUri!;
+        if (uri.Host == "steamcommunity.com")
+        {
+            string path = "https://example.invalid/" + new string('a', 40);
+            return Task.FromResult(new HttpResponseMessage
+            {
+                Content = new StringContent($"<profile><steamID64>123</steamID64><steamID>KZ 玩家</steamID>" +
+                    $"<avatarMedium>{path}_medium.jpg</avatarMedium><avatarFull>{path}_full.jpg</avatarFull></profile>")
+            });
+        }
+        if (uri.Host != "avatars.steamstatic.com") throw new Exception("Unexpected avatar host.");
+        Files.Add(uri.AbsolutePath[41..]);
+        return Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.NotFound));
+    }
+}

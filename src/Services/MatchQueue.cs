@@ -33,3 +33,30 @@ internal sealed class MatchQueue
 
     public void Rename(int index, string name) => _entries[index] = _entries[index] with { Name = name };
 }
+
+internal sealed class QueueCursor(ulong session)
+{
+    public ulong Session { get; } = session;
+    public int Page { get; private set; }
+    private long? _pressedAt;
+
+    public void SetKey(bool down, long now)
+    {
+        if (down) _pressedAt ??= now;
+        else _pressedAt = null;
+    }
+
+    public bool Refresh(int pages, bool hidden, long now)
+    {
+        Page = Math.Min(Page, pages - 1);
+        if (hidden || pages == 1) _pressedAt = null;
+        return _pressedAt is long start && now - start >= 200;
+    }
+
+    public void Click(string button, int pages, long now)
+    {
+        if (!Refresh(pages, false, now)) return;
+        int delta = button switch { "sw_prev" => -1, "sw_next" => 1, _ => 0 };
+        Page = Math.Clamp(Page + delta, 0, pages - 1);
+    }
+}

@@ -32,7 +32,7 @@ public partial class Sws2Cs2Match(ISwiftlyCore core) : BasePlugin(core)
         _command = Core.Command.RegisterCommand("match", OnMatch, registerRaw: true,
             permission: "", helpText: "开启比赛准备阶段");
         _testCommand = Core.Command.RegisterCommand("matchtest", OnMatchTest, registerRaw: true,
-            permission: "", helpText: "切换离线 Bot 测试模式 (on/off)");
+            permission: "", helpText: "切换 Bot 测试模式 (on/off)");
         _joinCommand = Core.Command.RegisterCommand("bl", OnJoin, registerRaw: true,
             permission: "", helpText: "报名参加 KZ 比赛");
         _startCommand = Core.Command.RegisterCommand("matchstart", OnStart, registerRaw: true,
@@ -108,7 +108,7 @@ public partial class Sws2Cs2Match(ISwiftlyCore core) : BasePlugin(core)
             _suspendedStart = _start;
             _start = null;
             StartPreparation(new MatchQueue(), true);
-            player.SendChat($"已开启离线测试，已创建 {_plates!.Count} 个名牌。输入 !bl 报名，!bl bot 添加一名 Bot。");
+            player.SendChat($"已开启 Bot 测试，已创建 {_plates!.Count} 个名牌。输入 !bl 报名，!bl bot 添加一名 Bot。");
         }
         else
         {
@@ -183,8 +183,6 @@ public partial class Sws2Cs2Match(ISwiftlyCore core) : BasePlugin(core)
             return;
         }
 
-        _hud.Forget(runner.Slot);
-        _hud.ShowPosition(position);
         string who = runner.Bot ? runner.Name : "你";
         player.SendChat($"{who}已报名，当前排在第 {position} 位。");
         if (!_hud.Ready) player.SendChat("左侧 HUD 暂不可用，报名已保留。");

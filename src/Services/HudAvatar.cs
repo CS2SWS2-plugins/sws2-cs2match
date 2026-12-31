@@ -4,6 +4,8 @@ using StbImageSharp;
 
 namespace Sws2Cs2Match.Services;
 
+internal sealed record HudProfile(string? Name, HudAvatar? Avatar);
+
 // Adapted from sws2-cs2menus WorkshopThumbnail for the v3 preview panels (see THIRD-PARTY-NOTICES).
 internal sealed record HudAvatar(string[] Colors, string[][] Rows, string[] Backgrounds)
 {
@@ -16,20 +18,34 @@ internal sealed record HudAvatar(string[] Colors, string[][] Rows, string[] Back
     private const int RowsPerBand = Height / (2 * Bands);
     private const string Quadrants = "\u00a0▘▝▀▖▌▞▛▗▚▐▜▄▙▟█";
 
-    public static async Task<HudAvatar> Download(HttpClient http, ulong steamId, CancellationToken token)
+    public static async Task<HudProfile> Download(HttpClient http, ulong steamId, CancellationToken token)
     {
         var xml = await http.GetStringAsync($"https://steamcommunity.com/profiles/{steamId}/?xml=1", token).ConfigureAwait(false);
-        var url = XDocument.Parse(xml).Root?.Element("avatarMedium")?.Value;
-        // Steam returns region-specific CDN domains. Only reuse the validated file name.
-        string file = Uri.TryCreate(url, UriKind.Absolute, out var uri) ? Path.GetFileName(uri.AbsolutePath) : "";
-        if (file.Length != 51 || !file.EndsWith("_medium.jpg", StringComparison.Ordinal) ||
-            !file[..40].All(Uri.IsHexDigit))
-        {
-            throw new InvalidDataException("Steam avatar unavailable");
-        }
+        var profile = XDocument.Parse(xml).Root;
+        if (profile == null || profile.Element("steamID64")?.Value.Trim() != steamId.ToString())
+            throw new InvalidDataException("Steam profile identity mismatch");
 
-        var bytes = await http.GetByteArrayAsync($"https://avatars.steamstatic.com/{file}", token).ConfigureAwait(false);
-        return Decode(bytes);
+        var name = profile.Element("steamID")?.Value;
+        // Rebuild the CDN URL from the hash, never follow an arbitrary profile URL.
+        foreach (var (field, suffix) in new[] { ("avatarFull", "_full.jpg"), ("avatarMedium", "_medium.jpg") })
+        {
+            var url = profile.Element(field)?.Value.Trim();
+            if (!Uri.TryCreate(url, UriKind.Absolute, out var uri)) continue;
+            string file = Path.GetFileName(uri.AbsolutePath);
+            if (file.Length != 40 + suffix.Length || !file.EndsWith(suffix, StringComparison.Ordinal) ||
+                !file[..40].All(Uri.IsHexDigit)) continue;
+            try
+            {
+                var bytes = await http.GetByteArrayAsync($"https://avatars.steamstatic.com/{file}", token).ConfigureAwait(false);
+                return new HudProfile(name, Decode(bytes));
+            }
+            catch (Exception ex) when (!token.IsCancellationRequested &&
+                ex is HttpRequestException or InvalidDataException or OperationCanceledException)
+            {
+                // Try the smaller image, keeping the verified name even if both fail.
+            }
+        }
+        return new HudProfile(name, null);
     }
 
     public static HudAvatar Decode(byte[] bytes)
@@ -44,8 +60,21 @@ internal sealed record HudAvatar(string[] Colors, string[][] Rows, string[] Back
         var rgb = ImageResult.FromMemory(bytes, ColorComponents.RedGreenBlue).Data;
         return Encode((x, y) =>
         {
-            int i = ((y * info.Height / Height) * info.Width + x * info.Width / Height) * 3;
-            return new Rgb24(rgb[i], rgb[i + 1], rgb[i + 2]);
+            // Area average with integer overlap weights, including fractional edge pixels.
+            int size = info.Width;
+            int left = x * size, top = y * size;
+            var sum = Vector3.Zero;
+            for (int sy = top / Height; sy * Height < top + size; sy++)
+            {
+                int dy = Math.Min(top + size, (sy + 1) * Height) - Math.Max(top, sy * Height);
+                for (int sx = left / Height; sx * Height < left + size; sx++)
+                {
+                    int dx = Math.Min(left + size, (sx + 1) * Height) - Math.Max(left, sx * Height);
+                    int i = (sy * size + sx) * 3;
+                    sum += new Vector3(rgb[i], rgb[i + 1], rgb[i + 2]) * (dx * dy);
+                }
+            }
+            return ToColor(sum / (size * size));
         });
     }
 
