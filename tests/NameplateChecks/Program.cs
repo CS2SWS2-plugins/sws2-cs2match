@@ -61,6 +61,33 @@ if (!signedUp.ShouldReleaseInput(starting) || signedUp.ShouldReleaseInput(starti
     throw new Exception("Stale panel confirmation or incorrect input capture.");
 Console.WriteLine("Admin control panel state checks passed.");
 
+var binding = new ControlBinding(100);
+var holds = new List<(Action Open, CancellationTokenSource Timer)>();
+int opens = 0;
+void Press() => binding.Press(open =>
+{
+    var timer = new CancellationTokenSource();
+    holds.Add((open, timer));
+    return timer;
+}, () => opens++);
+Press();
+Press();
+binding.Release();
+Press();
+holds[0].Open();
+if (holds.Count != 2 || opens != 0 || !holds[0].Timer.IsCancellationRequested)
+    throw new Exception("A tap or stale hold opened the HUD.");
+holds[1].Open();
+binding.Release();
+Press();
+holds[2].Open();
+Press();
+binding.Release();
+holds[3].Open();
+if (opens != 2 || !holds[3].Timer.IsCancellationRequested)
+    throw new Exception("Reopening or cancelling a held HUD failed.");
+Console.WriteLine("Admin hold, release and rapid re-press passed.");
+
 var viewer = new QueueCursor(100);
 var spectator = new QueueCursor(101);
 viewer.SetKey(true, 100);

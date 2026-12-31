@@ -15,6 +15,9 @@ public partial class Sws2Cs2Match
 
     private void LoadControls()
     {
+        Core.Event.OnClientKeyStateChanged += HoldKey;
+        Core.Event.OnCustomHudClicked += ControlClick;
+        Core.Event.OnClientPutInServer += HideControlsFromNewClient;
         _panelCommand = Core.Command.RegisterCommand("matchpanel", context =>
         {
             if (GetMatchAdmin(context) is { } admin) TogglePanel(admin);
@@ -24,7 +27,9 @@ public partial class Sws2Cs2Match
 
     private bool OwnsPanel(IPlayer player, IMenuService menus) =>
         _panels.TryGetValue(player.PlayerID, out var panel) && panel.Session == player.SessionId &&
-        ReferenceEquals(menus.GetCurrentMenu(player), panel.Menu);
+        (_rails.TryGetValue(player.PlayerID, out var hud)
+            ? hud.Valid && Bound(player) && !menus.IsOpen(player)
+            : ReferenceEquals(menus.GetCurrentMenu(player), panel.Menu));
 
     private void TogglePanel(IPlayer player)
     {
@@ -55,6 +60,7 @@ public partial class Sws2Cs2Match
         if (_panels.Count == 0) return;
         if (_menus is not { IsAvailable: true } menus)
         {
+            foreach (int slot in _rails.Keys.ToArray()) ReleaseHold(slot);
             _panels.Clear();
             return;
         }
@@ -62,11 +68,18 @@ public partial class Sws2Cs2Match
         {
             if (Core.PlayerManager.GetPlayer(slot) is not { IsValid: true } player || !OwnsPanel(player, menus))
             {
+                ReleaseHold(slot);
                 _panels.Remove(slot);
                 continue;
             }
             var state = StateFor(player);
-            if (!CanControl(player) || panel.State.ShouldReleaseInput(state))
+            if (!CanControl(player))
+            {
+                Unbind(slot);
+                ClosePanel(player, menus);
+                continue;
+            }
+            if (!_rails.ContainsKey(slot) && panel.State.ShouldReleaseInput(state))
             {
                 ClosePanel(player, menus);
                 continue;
@@ -183,6 +196,12 @@ public partial class Sws2Cs2Match
         }
 
         var menu = builder.Build();
+        if (_rails.TryGetValue(admin.PlayerID, out var hud))
+        {
+            hud.Draw(menu, Core.Engine.GlobalVars.MapName, state);
+            _panels[admin.PlayerID] = new(admin.SessionId, menu, state, view);
+            return;
+        }
         var result = opening ? menus.Open(admin, menu) : menus.ReplaceCurrent(admin, menu);
         if (result == MenuOpenResult.Opened)
             _panels[admin.PlayerID] = new(admin.SessionId, menu, state, view);
@@ -191,12 +210,14 @@ public partial class Sws2Cs2Match
 
     private void ClosePanel(IPlayer player, IMenuService menus)
     {
-        if (OwnsPanel(player, menus)) menus.Close(player);
+        if (_rails.ContainsKey(player.PlayerID)) ReleaseHold(player.PlayerID);
+        else if (OwnsPanel(player, menus)) menus.Close(player);
         _panels.Remove(player.PlayerID);
     }
 
     private void CloseControls()
     {
+        foreach (int slot in _bindings.Keys.ToArray()) Unbind(slot);
         if (_menus is { IsAvailable: true } menus)
             foreach (int slot in _panels.Keys.ToArray())
                 if (Core.PlayerManager.GetPlayer(slot) is { IsValid: true } player) ClosePanel(player, menus);
@@ -205,6 +226,9 @@ public partial class Sws2Cs2Match
 
     private void UnloadControls()
     {
+        Core.Event.OnClientKeyStateChanged -= HoldKey;
+        Core.Event.OnCustomHudClicked -= ControlClick;
+        Core.Event.OnClientPutInServer -= HideControlsFromNewClient;
         _refresh?.Cancel();
         Core.Command.UnregisterCommand(_panelCommand);
         CloseControls();

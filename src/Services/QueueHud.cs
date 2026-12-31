@@ -8,7 +8,7 @@ using Sws2Cs2Menus.Contracts;
 
 namespace Sws2Cs2Match.Services;
 
-internal sealed class QueueHud(ISwiftlyCore core, MatchQueue queue, bool testMode, Func<IMenuService?> menus) : IDisposable
+internal sealed class QueueHud(ISwiftlyCore core, MatchQueue queue, bool testMode, Func<IMenuService?> menus, Func<IPlayer, bool> bound) : IDisposable
 {
     private const string Layout = "panorama/layout/custom_game/sws2cs2menus/menu.vxml_c";
     private const string HdLayout = "panorama/layout/custom_game/sws2cs2match/queue128.vxml_c";
@@ -74,7 +74,8 @@ internal sealed class QueueHud(ISwiftlyCore core, MatchQueue queue, bool testMod
     private void KeyChanged(IOnClientKeyStateChangedEvent args)
     {
         if (args.Key != KeyKind.E || Current(args.PlayerId) is not { } cursor) return;
-        cursor.SetKey(args.Pressed && queue.Pages > 1 && !Hidden(core.PlayerManager.GetPlayer(args.PlayerId)!), Environment.TickCount64);
+        var player = core.PlayerManager.GetPlayer(args.PlayerId)!;
+        cursor.SetKey(args.Pressed && queue.Pages > 1 && !bound(player) && !Hidden(player), Environment.TickCount64);
         if (!args.Pressed)
             foreach (var panel in _panels) panel.Release(args.PlayerId);
     }
@@ -154,7 +155,7 @@ internal sealed class QueueHud(ISwiftlyCore core, MatchQueue queue, bool testMod
                     _viewers[slot] = cursor = new QueueCursor(player.SessionId);
                 }
                 bool hidden = Hidden(player);
-                bool capture = cursor.Refresh(queue.Pages, hidden, now);
+                bool capture = cursor.Refresh(queue.Pages, hidden || bound(player), now);
                 var selected = _panels[cursor.Page];
                 foreach (var panel in _panels)
                     if (hidden || panel != selected) panel.Show(slot, false, false);

@@ -1,3 +1,9 @@
+# 右侧管理员面板
+
+将本目录的 panorama 合并进原 sws2cs2menus 工程。在 Workshop Tools 编译 layout/custom_game/sws2cs2match/control.xml 和 styles/custom_game/sws2cs2match/control.css。更新原条目并保留工坊 ID。确保服务器和客户端已挂载 control.vxml_c 及 control.vcss_c。
+
+用管理员输入 `!match`，短按 E 不应打开面板，按住约 0.2 秒可点击右侧按钮，松开时鼠标和面板一起消失。观战和比赛中重复测试。用第二名玩家验证看不到管理员面板。执行 `!match off` 后按住 E 不再打开面板。
+
 # 比赛队列高清头像
 
 安装比赛插件后，现有 sws2cs2menus v3 布局可直接显示 72×72 预览。启用 128×128 预览需要更新一次原有 HUD 工坊条目。

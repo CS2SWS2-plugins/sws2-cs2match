@@ -30,7 +30,7 @@ public partial class Sws2Cs2Match(ISwiftlyCore core) : BasePlugin(core)
     public override void Load(bool hotReload)
     {
         _command = Core.Command.RegisterCommand("match", OnMatch, registerRaw: true,
-            permission: "", helpText: "开启比赛准备阶段");
+            permission: "", helpText: "开启比赛并启用长按 E，off 结束比赛");
         _testCommand = Core.Command.RegisterCommand("matchtest", OnMatchTest, registerRaw: true,
             permission: "", helpText: "切换 Bot 测试模式 (on/off)");
         _joinCommand = Core.Command.RegisterCommand("bl", OnJoin, registerRaw: true,
@@ -129,6 +129,7 @@ public partial class Sws2Cs2Match(ISwiftlyCore core) : BasePlugin(core)
             ResetMatch();
             _start = resumeStart;
             if (resume != null) StartPreparation(resume, false);
+            else CloseControls();
             player.SendChat(resume != null ? "已关闭测试，恢复比赛准备阶段。" : "已关闭测试，名牌和队列已移除。");
         }
     }
@@ -142,7 +143,7 @@ public partial class Sws2Cs2Match(ISwiftlyCore core) : BasePlugin(core)
         _queue = queue;
         _plates = new Nameplates(Core, testMode);
         _plates.Start();
-        _hud = new QueueHud(Core, queue, testMode, () => _menus);
+        _hud = new QueueHud(Core, queue, testMode, () => _menus, Bound);
         _hud.Start();
     }
 
@@ -210,6 +211,7 @@ public partial class Sws2Cs2Match(ISwiftlyCore core) : BasePlugin(core)
 
     private void OnDisconnect(IOnClientDisconnectedEvent args)
     {
+        Unbind(args.PlayerId);
         _panels.Remove(args.PlayerId);
         _race?.Release(args.PlayerId);
         _queue?.Remove(args.PlayerId);
@@ -219,7 +221,19 @@ public partial class Sws2Cs2Match(ISwiftlyCore core) : BasePlugin(core)
 
     private void OnMatch(ICommandContext context)
     {
-        if (GetMatchAdmin(context) is { } player) Prepare(player);
+        if (GetMatchAdmin(context) is not { } player) return;
+        if (context.Args.Length == 1 && context.Args[0].Equals("off", StringComparison.OrdinalIgnoreCase))
+        {
+            StopRace(player);
+            return;
+        }
+        if (context.Args.Length != 0)
+        {
+            player.SendChat("使用 !match 开启比赛，!match off 结束比赛。");
+            return;
+        }
+        if (_queue == null) Prepare(player);
+        else BindControls(player);
     }
 
     private void Prepare(IPlayer player)
@@ -236,6 +250,7 @@ public partial class Sws2Cs2Match(ISwiftlyCore core) : BasePlugin(core)
         }
 
         StartPreparation(new MatchQueue(), false);
+        BindControls(player);
         Core.PlayerManager.SendChat($"{Helper.ChatColors.Red}管理员开启了比赛模式，使用!bl报名参赛");
     }
 
@@ -303,7 +318,7 @@ public partial class Sws2Cs2Match(ISwiftlyCore core) : BasePlugin(core)
         _race?.Dispose();
         _race = null;
         if (_queue == null || _plates == null) return;
-        _hud = new QueueHud(Core, _queue, _plates.TestMode, () => _menus);
+        _hud = new QueueHud(Core, _queue, _plates.TestMode, () => _menus, Bound);
         _hud.Start();
         Core.PlayerManager.SendChat(manual ? "管理员已取消开赛，已解除冻结并恢复报名。" : "选手未能全部到达起点，已解除冻结并恢复报名。");
     }
@@ -320,6 +335,7 @@ public partial class Sws2Cs2Match(ISwiftlyCore core) : BasePlugin(core)
             admin.SendChat("当前没有比赛。");
             return;
         }
+        CloseControls();
         _previous = _queue.Entries.ToArray();
         ResetMatch();
         Core.PlayerManager.SendChat("管理员已结束比赛模式。");

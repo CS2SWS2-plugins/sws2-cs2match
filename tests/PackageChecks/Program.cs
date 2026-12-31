@@ -24,6 +24,16 @@ try
             }
     if (!File.Exists(Path.Combine(panorama, "styles/custom_game/sws2cs2match/queue128.css")))
         throw new InvalidDataException("Missing avatar stylesheet.");
+    var controls = System.Xml.Linq.XDocument.Load(Path.Combine(panorama, "layout/custom_game/sws2cs2match/control.xml"));
+    var buttons = controls.Descendants("Button").Select(x => (string)x.Attribute("id")!).ToHashSet();
+    if (!buttons.SetEquals(["mc_item0", "mc_item1", "mc_item2", "mc_item3", "mc_item4", "mc_prev", "mc_next"]))
+        throw new InvalidDataException("Control HUD button mismatch.");
+    var fields = controls.Descendants("Label").Where(x => x.Attribute("id") != null)
+        .ToDictionary(x => (string)x.Attribute("id")!, x => (string?)x.Attribute("text"));
+    if (fields.Count != 14 || fields.Any(pair => pair.Value != "{s:" + pair.Key + "}"))
+        throw new InvalidDataException("Control HUD dialog variable mismatch.");
+    var style = File.ReadAllText(Path.Combine(panorama, "styles/custom_game/sws2cs2match/control.css"));
+    if (!style.Contains("horizontal-align: right;")) throw new InvalidDataException("Expected right HUD.");
     string exports = Path.Combine(plugin, "resources", "exports");
     if (Directory.Exists(exports) && Directory.EnumerateFiles(exports, "*.dll").Any())
         throw new InvalidDataException("Match must not re-export shared provider DLLs.");

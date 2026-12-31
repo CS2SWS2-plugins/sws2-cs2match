@@ -30,3 +30,31 @@ internal readonly record struct ControlState(MatchStage Stage, int Revision, int
     public bool ShouldReleaseInput(ControlState next) => Stage == MatchStage.Registration &&
         next.Joined && next.Stage is MatchStage.Starting or MatchStage.Running;
 }
+
+// A queued callback from a previous press must never open a newer session's HUD.
+internal sealed class ControlBinding(ulong session)
+{
+    public const float DelaySeconds = 0.2f;
+    public ulong Session { get; } = session;
+    private CancellationTokenSource? _timer;
+
+    public void Press(Func<Action, CancellationTokenSource> schedule, Action open)
+    {
+        if (_timer != null) return;
+        CancellationTokenSource? pending = null;
+        pending = schedule(() =>
+        {
+            if (pending != _timer) return;
+            _timer = null;
+            open();
+        });
+        _timer = pending;
+    }
+
+    public void Release()
+    {
+        var timer = _timer;
+        _timer = null;
+        timer?.Cancel();
+    }
+}

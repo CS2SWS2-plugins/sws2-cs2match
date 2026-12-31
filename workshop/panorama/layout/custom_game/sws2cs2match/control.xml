@@ -1,0 +1,40 @@
+<root>
+  <styles>
+    <include src="file://{resources}/styles/custom_game/sws2cs2match/control.css" />
+  </styles>
+  <Panel class="root" hittest="false">
+    <Panel class="rail" hittest="false">
+      <Panel class="header" hittest="false">
+        <Label class="title" id="mc_title" text="{s:mc_title}" hittest="false" />
+        <Label class="map" id="mc_map" text="{s:mc_map}" hittest="false" />
+        <Label class="info" id="mc_info" text="{s:mc_info}" hittest="false" />
+      </Panel>
+      <Button class="item" id="mc_item0">
+        <Label class="name" id="mc_item0_title" text="{s:mc_item0_title}" hittest="false" />
+        <Label class="hint" id="mc_item0_hint" text="{s:mc_item0_hint}" hittest="false" />
+      </Button>
+      <Button class="item" id="mc_item1">
+        <Label class="name" id="mc_item1_title" text="{s:mc_item1_title}" hittest="false" />
+        <Label class="hint" id="mc_item1_hint" text="{s:mc_item1_hint}" hittest="false" />
+      </Button>
+      <Button class="item" id="mc_item2">
+        <Label class="name" id="mc_item2_title" text="{s:mc_item2_title}" hittest="false" />
+        <Label class="hint" id="mc_item2_hint" text="{s:mc_item2_hint}" hittest="false" />
+      </Button>
+      <Button class="item" id="mc_item3">
+        <Label class="name" id="mc_item3_title" text="{s:mc_item3_title}" hittest="false" />
+        <Label class="hint" id="mc_item3_hint" text="{s:mc_item3_hint}" hittest="false" />
+      </Button>
+      <Button class="item" id="mc_item4">
+        <Label class="name" id="mc_item4_title" text="{s:mc_item4_title}" hittest="false" />
+        <Label class="hint" id="mc_item4_hint" text="{s:mc_item4_hint}" hittest="false" />
+      </Button>
+      <Panel class="pages" id="mc_pages" hittest="false">
+        <Button class="arrow" id="mc_prev"><Label text="‹" hittest="false" /></Button>
+        <Label id="mc_page" text="{s:mc_page}" hittest="false" />
+        <Button class="arrow" id="mc_next"><Label text="›" hittest="false" /></Button>
+      </Panel>
+      <Label class="footer" text="松开 E 收起　·　!match off 退出" hittest="false" />
+    </Panel>
+  </Panel>
+</root>
