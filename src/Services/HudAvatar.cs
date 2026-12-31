@@ -1,4 +1,5 @@
 using System.Numerics;
+using System.Text.Json;
 using System.Xml.Linq;
 using StbImageSharp;
 
@@ -10,43 +11,46 @@ internal sealed record HudProfile(string? Name, HudAvatar? Avatar);
 internal sealed record HudAvatar(string[] Colors, string[][] Rows, string[] Backgrounds)
 {
     private readonly record struct Rgb24(byte R, byte G, byte B);
-    private const int Width = 128;
+    private const int Columns = 24;
     private const int Height = 72;
     public const int Masks = 4;
     public const int Bands = 6;
     public const int Layers = Masks * Bands;
     private const int RowsPerBand = Height / (2 * Bands);
-    private const string Quadrants = "\u00a0▘▝▀▖▌▞▛▗▚▐▜▄▙▟█";
+    // In the v3 Panorama label a full block advances three non-breaking spaces.
+    // Use one glyph family and skip the variable-width quadrant fallback fonts.
+    internal const string Blank = "\u00a0\u00a0\u00a0";
+    internal const int Margin = 48;
 
     public static async Task<HudProfile> Load(HttpClient http, ulong steamId, string directory,
-        Action<string> warn, CancellationToken token)
+        Action<string> warn, CancellationToken token, string? apiKey = null)
     {
         string path = Path.Combine(directory, $"{steamId}.jpg");
-        HudAvatar? cached = null;
+        HudProfile online = new(null, null);
+        try
+        {
+            online = await Download(http, steamId, token, path, warn, apiKey).ConfigureAwait(false);
+            if (online.Avatar != null) return online;
+        }
+        catch (Exception ex) when (!token.IsCancellationRequested)
+        {
+            warn($"Steam 资料请求失败 {Reason(ex)}");
+        }
+
         try
         {
             var file = new FileInfo(path);
             if (file.Exists && file.Length is > 0 and <= 524288)
             {
-                cached = Decode(await File.ReadAllBytesAsync(path, token).ConfigureAwait(false));
-                if (file.LastWriteTimeUtc > DateTime.UtcNow.AddDays(-1)) return new(null, cached);
+                var bytes = await File.ReadAllBytesAsync(path, token).ConfigureAwait(false);
+                return online with { Avatar = Decode(bytes) };
             }
         }
         catch (Exception ex) when (!token.IsCancellationRequested)
         {
             warn($"缓存读取失败 {ex.GetType().Name}");
         }
-
-        try
-        {
-            var result = await Download(http, steamId, token, path, warn).ConfigureAwait(false);
-            return result.Avatar != null ? result : result with { Avatar = cached };
-        }
-        catch (Exception ex) when (!token.IsCancellationRequested)
-        {
-            warn($"Steam 资料请求失败 {Reason(ex)}");
-            return new(null, cached);
-        }
+        return online;
     }
 
     private static string Reason(Exception ex) => ex switch
@@ -57,19 +61,49 @@ internal sealed record HudAvatar(string[] Colors, string[][] Rows, string[] Back
         _ => ex.GetType().Name
     };
 
-    public static async Task<HudProfile> Download(HttpClient http, ulong steamId, CancellationToken token,
-        string? cachePath = null, Action<string>? warn = null)
+    private sealed record ProfileInfo(string? Name, string? Full, string? Medium);
+
+    private static async Task<ProfileInfo> Lookup(HttpClient http, ulong steamId, string? apiKey, CancellationToken token)
     {
+        if (!string.IsNullOrWhiteSpace(apiKey))
+        {
+            try
+            {
+                using var request = new HttpRequestMessage(HttpMethod.Get,
+                    $"https://api.steampowered.com/ISteamUser/GetPlayerSummaries/v2/?steamids={steamId}");
+                request.Headers.Add("x-webapi-key", apiKey);
+                using var response = await http.SendAsync(request, token).ConfigureAwait(false);
+                response.EnsureSuccessStatusCode();
+                using var json = JsonDocument.Parse(await response.Content.ReadAsByteArrayAsync(token).ConfigureAwait(false));
+                foreach (var player in json.RootElement.GetProperty("response").GetProperty("players").EnumerateArray())
+                {
+                    if (player.GetProperty("steamid").GetString() != steamId.ToString()) continue;
+                    return new(player.GetProperty("personaname").GetString(), player.GetProperty("avatarfull").GetString(),
+                        player.GetProperty("avatarmedium").GetString());
+                }
+            }
+            catch (Exception ex) when (!token.IsCancellationRequested &&
+                ex is HttpRequestException or OperationCanceledException or JsonException or KeyNotFoundException or InvalidOperationException or FormatException)
+            {
+                // Public Steam profiles are still available when the Web API is unavailable.
+            }
+        }
         var xml = await http.GetStringAsync($"https://steamcommunity.com/profiles/{steamId}/?xml=1", token).ConfigureAwait(false);
         var profile = XDocument.Parse(xml).Root;
         if (profile == null || profile.Element("steamID64")?.Value.Trim() != steamId.ToString())
             throw new InvalidDataException("Steam profile identity mismatch");
+        return new(profile.Element("steamID")?.Value, profile.Element("avatarFull")?.Value, profile.Element("avatarMedium")?.Value);
+    }
 
-        var name = profile.Element("steamID")?.Value;
+    public static async Task<HudProfile> Download(HttpClient http, ulong steamId, CancellationToken token,
+        string? cachePath = null, Action<string>? warn = null, string? apiKey = null)
+    {
+        var profile = await Lookup(http, steamId, apiKey, token).ConfigureAwait(false);
+        var name = profile.Name;
         var failures = new List<string>();
         foreach (var (field, suffix) in new[] { ("avatarFull", "_full.jpg"), ("avatarMedium", "_medium.jpg") })
         {
-            var url = profile.Element(field)?.Value.Trim();
+            var url = (field == "avatarFull" ? profile.Full : profile.Medium)?.Trim();
             if (!Uri.TryCreate(url, UriKind.Absolute, out var uri)) continue;
             string file = Path.GetFileName(uri.AbsolutePath);
             if (file.Length != 40 + suffix.Length || !file.EndsWith(suffix, StringComparison.Ordinal) ||
@@ -173,14 +207,17 @@ internal sealed record HudAvatar(string[] Colors, string[][] Rows, string[] Back
 
     private static HudAvatar Encode(Func<int, int, Rgb24> sample)
     {
-        // Center a square portrait without stretching it across the map thumbnail.
-        var pixels = new Rgb24[Width * Height];
-        Array.Fill(pixels, new Rgb24(24, 32, 40));
-        for (int y = 0; y < Height; y++)
+        // Each displayed cell is approximately 3:2. Average a 3x2 source area per cell.
+        var pixels = new Rgb24[Columns * Height / 2];
+        for (int y = 0; y < Height; y += 2)
         {
-            for (int x = 0; x < Height; x++)
+            for (int x = 0; x < Height; x += 3)
             {
-                pixels[y * Width + (Width - Height) / 2 + x] = sample(x, y);
+                var sum = Vector3.Zero;
+                for (int dy = 0; dy < 2; dy++)
+                    for (int dx = 0; dx < 3; dx++)
+                        sum += ToVector(sample(x + dx, y + dy));
+                pixels[y / 2 * Columns + x / 3] = ToColor(sum / 6);
             }
         }
 
@@ -189,8 +226,8 @@ internal sealed record HudAvatar(string[] Colors, string[][] Rows, string[] Back
         var backgrounds = new string[Bands];
         for (var band = 0; band < Bands; band++)
         {
-            var start = band * RowsPerBand * 2 * Width;
-            var region = pixels[start..(start + RowsPerBand * 2 * Width)];
+            var start = band * RowsPerBand * Columns;
+            var region = pixels[start..(start + RowsPerBand * Columns)];
             var palette = FitColors(region);
             var shades = Composite(palette);
             var indices = region.Select(p => Coverage[Closest(p, shades)]).ToArray();
@@ -203,17 +240,13 @@ internal sealed record HudAvatar(string[] Colors, string[][] Rows, string[] Back
                 rows[layer] = new string[RowsPerBand];
                 for (var row = 0; row < RowsPerBand; row++)
                 {
-                    var cells = new char[Width / 2];
-                    for (var x = 0; x < Width; x += 2)
+                    var cells = new System.Text.StringBuilder(120);
+                    cells.Append('\u00a0', Margin);
+                    for (var x = 0; x < Columns; x++)
                     {
-                        var offset = row * 2 * Width + x;
-                        var bits = ((indices[offset] & flag) != 0 ? 1 : 0)
-                            | ((indices[offset + 1] & flag) != 0 ? 2 : 0)
-                            | ((indices[offset + Width] & flag) != 0 ? 4 : 0)
-                            | ((indices[offset + Width + 1] & flag) != 0 ? 8 : 0);
-                        cells[x / 2] = Quadrants[bits];
+                        cells.Append((indices[row * Columns + x] & flag) != 0 ? "█" : Blank);
                     }
-                    rows[layer][row] = new string(cells).TrimEnd(Quadrants[0]);
+                    rows[layer][row] = cells.ToString().TrimEnd('\u00a0');
                 }
             }
         }
@@ -258,6 +291,8 @@ internal sealed record HudAvatar(string[] Colors, string[][] Rows, string[] Back
         foreach (var (half, third) in new[] { (0, 4), (1, 0), (3, 2), (4, 3), (0, 1), (3, 4), (2, 0), (1, 2) })
         {
             var colors = seeds.Where((_, i) => i != half && i != third).Append(seeds[half]).Append(seeds[third]).ToArray();
+            // Keep both gutters the same color across every band.
+            colors[0] = new Rgb24(24, 32, 40);
             var residuals = new Vector3[Coverage.Length];
             var counts = new int[Coverage.Length];
             for (var pass = 0; pass < 6; pass++)
@@ -282,7 +317,7 @@ internal sealed record HudAvatar(string[] Colors, string[][] Rows, string[] Back
 
                 // Least-squares correction for each layer, weighted by its opacity.
                 var changed = false;
-                for (var layer = 0; layer < colors.Length; layer++)
+                for (var layer = 1; layer < colors.Length; layer++)
                 {
                     var delta = Vector3.Zero;
                     var weight = 0f;

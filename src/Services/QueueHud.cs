@@ -99,6 +99,7 @@ internal sealed class QueueHud(ISwiftlyCore core, MatchQueue queue, bool testMod
                 }
                 var name = NameplateLabel.Format(player.Name, entry.Bot, entry.Slot);
                 if (name != entry.Name) queue.Rename(i, name);
+                if (!entry.Bot && _hasImages) Profile(entry);
             }
 
             long now = Environment.TickCount64;
@@ -183,7 +184,7 @@ internal sealed class QueueHud(ISwiftlyCore core, MatchQueue queue, bool testMod
         if (runner.Bot) return new HudProfile(null, HudAvatar.Local((ulong)runner.Slot));
         return await HudAvatar.Load(_http, runner.SteamId, _avatarDirectory,
             reason => core.Logger.LogWarning("队列头像 {SteamId} 加载异常：{Reason}", runner.SteamId, reason),
-            token).ConfigureAwait(false);
+            token, Environment.GetEnvironmentVariable("SWS2_MATCH_STEAM_API_KEY")).ConfigureAwait(false);
     }
 
     private void Close()
@@ -283,7 +284,7 @@ internal sealed class QueueHud(ISwiftlyCore core, MatchQueue queue, bool testMod
                 string label = string.IsNullOrWhiteSpace(data?.Name) ? entry.Name :
                     NameplateLabel.Format(data.Name, false, entry.Slot);
                 Text(row + "_text", label);
-                Text(row + "_comment", entry.Bot ? "模拟选手 · 等待比赛" : "已报名 · 等待比赛");
+                Text(row + "_comment", entry.Bot ? "模拟选手 · BOT" : $"SteamID: {entry.SteamId}");
                 Text(row + "_votes", $"{index + 1:00}");
                 Text(row + "_percent", "顺位");
                 Class(row + "_vote_stat", "hidden", false);
@@ -291,7 +292,7 @@ internal sealed class QueueHud(ISwiftlyCore core, MatchQueue queue, bool testMod
                 Class(row + "_comment", "hidden", false);
                 Class(row + "_thumbnail", "hidden", !hasImages);
                 if (!hasImages) continue;
-                Text(row + "_no_image", entry.Bot ? "BOT" : data == null ? "加载中" : data.Avatar == null ? "暂无头像" : "");
+                Text(row + "_no_image", entry.Bot ? "BOT" : data == null ? "加载中" : data.Avatar == null ? "头像获取失败" : "");
                 var image = data?.Avatar;
                 if (ReferenceEquals(_painted[i], image))
                 {

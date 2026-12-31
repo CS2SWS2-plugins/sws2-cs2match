@@ -45,7 +45,9 @@ if (queue.Pages != 1 || queue.Entries[0].Name != "改名" || queue.Entries[0].Sl
 static void CheckImage(HudAvatar image)
 {
     if (image.Backgrounds.Length != 6 || image.Colors.Length != 24 || image.Rows.Length != 24 ||
-        image.Rows.Any(rows => rows.Length != 6 || rows.Any(row => row.Length > 64)))
+        image.Rows.Any(rows => rows.Length != 6 || rows.Any(row => System.Text.Encoding.UTF8.GetByteCount(row) > 252 ||
+            (row.Length > 0 && (!row.StartsWith(new string('\u00a0', HudAvatar.Margin), StringComparison.Ordinal) ||
+            row[HudAvatar.Margin..].Replace(HudAvatar.Blank, " ").Any(c => c is not (' ' or '█')))))))
     {
         throw new Exception("Image exceeds v3 layout bounds.");
     }
@@ -94,13 +96,18 @@ try
     var loaded = await HudAvatar.Load(http, 123, directory.FullName, warnings.Add, CancellationToken.None);
     if (loaded.Avatar == null || warnings.Count != 0 || handler.Files.Count != 2)
         throw new Exception("Alternate CDN failed.");
+    var refreshed = await HudAvatar.Load(http, 123, directory.FullName, warnings.Add, CancellationToken.None);
+    if (refreshed.Name != "KZ 玩家" || handler.Files.Count != 4)
+        throw new Exception("Fresh cache bypassed online refresh.");
+    var web = await HudAvatar.Load(http, 123, directory.FullName, warnings.Add, CancellationToken.None, "fixture");
+    if (web.Name != "API" || web.Avatar == null) throw new Exception("Web API lookup failed.");
     handler.Offline = true;
     var cached = await HudAvatar.Load(http, 123, directory.FullName, warnings.Add, CancellationToken.None);
-    if (cached.Avatar == null || warnings.Count != 0) throw new Exception("Fresh cache required a network call.");
+    if (cached.Avatar == null || warnings.Count != 1) throw new Exception("Failed to use cached image after online failure.");
     File.SetLastWriteTimeUtc(Path.Combine(directory.FullName, "123.jpg"), DateTime.UtcNow.AddDays(-2));
     var stale = await HudAvatar.Load(http, 123, directory.FullName, warnings.Add, CancellationToken.None);
     var missing = await HudAvatar.Load(http, 456, directory.FullName, warnings.Add, CancellationToken.None);
-    if (stale.Avatar == null || missing.Avatar != null || warnings.Count != 2)
+    if (stale.Avatar == null || missing.Avatar != null || warnings.Count != 3)
         throw new Exception("Offline cache or account isolation failure.");
 }
 finally
@@ -165,6 +172,20 @@ sealed class ProfileFixture : HttpMessageHandler
     {
         if (Offline) throw new HttpRequestException("offline");
         var uri = request.RequestUri!;
+        if (uri.Host == "api.steampowered.com" && request.Headers.Contains("x-webapi-key"))
+        {
+            string path = "https://avatars.fastly.steamstatic.com/" + new string('a', 40);
+            return Task.FromResult(new HttpResponseMessage
+            {
+                Content = new StringContent(System.Text.Json.JsonSerializer.Serialize(new
+                {
+                    response = new
+                    {
+                        players = new[] { new { steamid = "123", personaname = "API", avatarfull = path + "_full.jpg", avatarmedium = path + "_medium.jpg" } }
+                    }
+                }))
+            });
+        }
         if (uri.Host == "steamcommunity.com")
         {
             string path = "https://example.invalid/" + new string('a', 40);
