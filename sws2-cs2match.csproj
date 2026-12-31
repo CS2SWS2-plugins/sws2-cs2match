@@ -17,6 +17,9 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <PackageReference Include="StbImageSharp" Version="2.30.15" />
+    <None Update="THIRD-PARTY-NOTICES.txt" CopyToPublishDirectory="PreserveNewest" />
+    <None Update="workshop/**/*" CopyToPublishDirectory="PreserveNewest" />
     <PackageReference Include="SwiftlyS2.CS2" Version="*" ExcludeAssets="runtime" PrivateAssets="all" />
     <!-- Avoid the vulnerable transitive MySqlConnector version in current SwiftlyS2 releases. -->
     <PackageReference Include="MySqlConnector" Version="2.6.2" ExcludeAssets="runtime" PrivateAssets="all" />

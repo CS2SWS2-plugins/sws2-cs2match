@@ -11,6 +11,16 @@ namespace Sws2Cs2Match.Services;
 internal sealed class QueueHud(ISwiftlyCore core, MatchQueue queue, bool testMode, Func<IMenuService?> menus) : IDisposable
 {
     private const string Layout = "panorama/layout/custom_game/sws2cs2menus/menu.vxml_c";
+    private const string HdLayout = "panorama/layout/custom_game/sws2cs2match/queue128.vxml_c";
+    private const string Preview = "panorama/styles/custom_game/sws2cs2menus/workshop_previews_v3";
+    private readonly HttpClient _images = new(new HttpClientHandler { MaxConnectionsPerServer = 3, AllowAutoRedirect = false })
+    {
+        Timeout = TimeSpan.FromSeconds(8),
+        MaxResponseContentBufferSize = 512 * 1024
+    };
+    private readonly Dictionary<int, (ulong Session, ulong Id, Task<HudAvatar?> Task)> _portraits = [];
+    private bool _hd;
+    private bool _preview;
     private readonly HttpClient _http = new(new HttpClientHandler { MaxConnectionsPerServer = 3, AllowAutoRedirect = false })
     {
         Timeout = TimeSpan.FromSeconds(8),
@@ -47,6 +57,7 @@ internal sealed class QueueHud(ISwiftlyCore core, MatchQueue queue, bool testMod
     public void Forget(int slot)
     {
         _profiles.Remove(slot);
+        _portraits.Remove(slot);
         _viewers.Remove(slot);
         foreach (var panel in _panels) panel.Forget(slot);
     }
@@ -112,6 +123,11 @@ internal sealed class QueueHud(ISwiftlyCore core, MatchQueue queue, bool testMod
                     _warned = true;
                     return;
                 }
+                _preview = Mounted(Preview + ".vcss_c") || Mounted(Preview + ".css");
+                bool hd = _preview && Mounted(HdLayout) && Mounted("panorama/styles/custom_game/sws2cs2match/queue128.vcss_c");
+                if (hd != _hd) _portraits.Clear();
+                _hd = hd;
+                core.Logger.LogInformation("队列头像布局 {Layout}", hd ? "128×128" : _preview ? "72×72" : "缺少 v3 预览资源");
                 Close();
             }
 
@@ -124,7 +140,7 @@ internal sealed class QueueHud(ISwiftlyCore core, MatchQueue queue, bool testMod
             {
                 var panel = new PagePanel(core.EntitySystem.CreateEntity<CCSCustomHudLayout>(), _panels.Count);
                 _panels.Add(panel);
-                panel.Create(testMode);
+                panel.Create(testMode, _hd);
             }
 
             var visible = new HashSet<PagePanel>();
@@ -146,13 +162,40 @@ internal sealed class QueueHud(ISwiftlyCore core, MatchQueue queue, bool testMod
                 selected.Show(slot, true, capture);
                 visible.Add(selected);
             }
-            foreach (var panel in visible) panel.Draw(queue, Profile);
+            foreach (var panel in visible) panel.Draw(queue, Profile, Portrait);
         }
         catch (Exception ex)
         {
             _retryAt = Environment.TickCount64 + 5000;
             core.Logger.LogWarning(ex, "比赛队列 HUD 刷新失败，将稍后重试。");
             Close();
+        }
+    }
+
+    private Task<HudAvatar?> Portrait(Runner runner)
+    {
+        if (runner.Bot || !_preview) return Task.FromResult<HudAvatar?>(null);
+        if (!_portraits.TryGetValue(runner.Slot, out var cached) ||
+            cached.Session != runner.Session || cached.Id != runner.SteamId)
+        {
+            cached = (runner.Session, runner.SteamId, LoadPortrait(runner.SteamId, _hd, _stop.Token));
+            _portraits[runner.Slot] = cached;
+        }
+        return cached.Task;
+    }
+
+    private async Task<HudAvatar?> LoadPortrait(ulong id, bool hd, CancellationToken token)
+    {
+        try
+        {
+            byte[] bytes = await SteamAvatar.Download(_images, id, token).ConfigureAwait(false);
+            return await Task.Run(() => HudAvatar.Decode(bytes, hd), token).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            if (!token.IsCancellationRequested)
+                core.Logger.LogWarning("队列头像获取失败，SteamID64 {Id}，{Reason}", id, ex.Message);
+            return null;
         }
     }
 
@@ -215,6 +258,8 @@ internal sealed class QueueHud(ISwiftlyCore core, MatchQueue queue, bool testMod
         _timer?.Cancel();
         _stop.Cancel();
         _http.Dispose();
+        _images.Dispose();
+        _portraits.Clear();
         Close();
         _stop.Dispose();
     }
@@ -222,6 +267,8 @@ internal sealed class QueueHud(ISwiftlyCore core, MatchQueue queue, bool testMod
     private sealed class PagePanel(CCSCustomHudLayout entity, int page) : IDisposable
     {
         public CCSCustomHudLayout Entity => entity;
+        private bool _compact;
+        private readonly HudAvatar?[] _painted = new HudAvatar?[MatchQueue.PageSize];
         private readonly Dictionary<string, string> _labels = [];
         private readonly Dictionary<(string, string), bool> _classes = [];
         private readonly Dictionary<int, (bool Visible, bool Capture)> _states = [];
@@ -254,10 +301,11 @@ internal sealed class QueueHud(ISwiftlyCore core, MatchQueue queue, bool testMod
             _states.Remove(slot);
         }
 
-        public void Create(bool testMode)
+        public void Create(bool testMode, bool hd)
         {
             using var keys = new CEntityKeyValues();
-            keys.SetString("layout", Layout);
+            _compact = !hd;
+            keys.SetString("layout", hd ? HdLayout : Layout);
             keys.SetString("targetname", $"sws2_match_queue_{page}");
             entity.DispatchSpawn(keys);
             if (!entity.IsValidEntity) throw new InvalidOperationException("custom_hud_layout spawn failed");
@@ -267,15 +315,17 @@ internal sealed class QueueHud(ISwiftlyCore core, MatchQueue queue, bool testMod
             Text("sw_prev_text", "‹");
             Text("sw_next_text", "›");
             Class("sw_vote_heading", "hidden", false);
-            foreach (var id in new[] { "sw_vote_timer_box", "sw_keep", "sw_sidebar", "sw_close", "sw_home", "sw_back" })
+            if (!hd)
             {
-                Class(id, "hidden", true);
+                foreach (var id in new[] { "sw_vote_timer_box", "sw_keep", "sw_sidebar", "sw_close", "sw_home", "sw_back" })
+                    Class(id, "hidden", true);
             }
             Text("sw_vote_eyebrow", testMode ? "CS2KZ   /   测试模式" : "CS2KZ   /   比赛准备");
         }
 
-        public void Draw(MatchQueue queue, Func<Runner, KzProfile> profile)
+        public void Draw(MatchQueue queue, Func<Runner, KzProfile> profile, Func<Runner, Task<HudAvatar?>> portrait)
         {
+            bool painted = false;
             int count = queue.Entries.Count;
             Text("sw_vote_title", $"比赛等待队列  ·  {count} 人已报名");
             Class("sw_root", "single-page", queue.Pages == 1);
@@ -294,14 +344,52 @@ internal sealed class QueueHud(ISwiftlyCore core, MatchQueue queue, bool testMod
                 var data = profile(entry);
                 Text(row + "_text", $"{index + 1:00}   {entry.Name}");
                 Text(row + "_comment", entry.Bot ? "模拟选手 · BOT" : $"SteamID64: {entry.SteamId}");
-                Text(row + "_ckz_badge", $"CKZ  {data.Ckz}");
-                Text(row + "_vnl_badge", $"VNL  {data.Vnl}");
+                Text(row + "_ckz_badge", Badge("CKZ", data.Ckz));
+                Text(row + "_vnl_badge", Badge("VNL", data.Vnl));
                 Class(row + "_ckz_badge", "tier-green", true);
                 Class(row + "_vnl_badge", "tier-amber", true);
                 Class(row + "_vote_stat", "hidden", true);
                 Class(row + "_vote_meta", "hidden", false);
                 Class(row + "_comment", "hidden", false);
-                Class(row + "_thumbnail", "hidden", true);
+                Class(row + "_thumbnail", "hidden", false);
+                var task = portrait(entry);
+                var image = task.IsCompletedSuccessfully ? task.Result : null;
+                Text(row + "_no_image", entry.Bot ? "BOT" : !task.IsCompleted ? "获取中" : image == null ? "获取失败" : "");
+                if (image == null || !ReferenceEquals(_painted[i], image))
+                    Class(row + "_preview", "sw-preview-ready", false);
+                if (image == null) continue;
+                if (!ReferenceEquals(_painted[i], image))
+                {
+                    // Limit network updates to one new portrait per page per tick.
+                    if (painted) continue;
+                    Paint(row, _painted[i], image);
+                    _painted[i] = image;
+                    painted = true;
+                }
+                Class(row + "_preview", "sw-preview-ready", true);
+            }
+        }
+
+        private string Badge(string mode, string value) => mode + " " +
+            (_compact ? value.Replace("分 · PB ", " ").Replace(" · PB ", " ").Replace("分数/PB ", "") : value);
+
+        private void Paint(string row, HudAvatar? old, HudAvatar image)
+        {
+            for (int i = 0; i < image.Colors.Length; i++)
+            {
+                string mask = $"{row}_p{i}";
+                if (i % HudAvatar.Masks == 0)
+                {
+                    int band = i / HudAvatar.Masks;
+                    if (old != null) Class(mask, old.Backgrounds[band], false);
+                    Class(mask, image.Backgrounds[band], true);
+                }
+                if (old != null) Class(mask, old.Colors[i], false);
+                Class(mask, image.Colors[i], true);
+                for (int line = 0; line < image.Rows[i].Length; line++)
+                {
+                    Text($"{mask}_{line}", image.Rows[i][line]);
+                }
             }
         }
 

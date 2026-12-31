@@ -16,7 +16,7 @@ internal sealed record KzProfile(string Ckz, string Vnl)
         value.TryGetDouble(out var rating) && double.IsFinite(rating) && rating >= 0
             ? Math.Floor(rating).ToString("N0", CultureInfo.InvariantCulture) + "分" : Unknown;
 
-    private static void CheckPlayer(JsonElement player, ulong id)
+    internal static void CheckPlayer(JsonElement player, ulong id)
     {
         uint account = (uint)id;
         string? returned = player.GetProperty("id").GetString();

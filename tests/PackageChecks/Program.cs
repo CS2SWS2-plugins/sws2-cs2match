@@ -11,6 +11,19 @@ try
 {
     ZipFile.ExtractToDirectory(args.Single(), temp.FullName);
     string plugin = Path.Combine(temp.FullName, id);
+    string panorama = Path.Combine(plugin, "workshop", "panorama");
+    var layout = System.Xml.Linq.XDocument.Load(Path.Combine(panorama, "layout/custom_game/sws2cs2match/queue128.xml"));
+    var labels = layout.Descendants("Label").Where(x => x.Attribute("id") != null)
+        .ToDictionary(x => (string)x.Attribute("id")!, x => (string?)x.Attribute("text"));
+    for (int slot = 0; slot < 5; slot++)
+        for (int mask = 0; mask < 32; mask++)
+            for (int row = 0; row < 8; row++)
+            {
+                string key = $"sw_item{slot}_p{mask}_{row}";
+                if (labels[key] != "{s:" + key + "}") throw new InvalidDataException(key);
+            }
+    if (!File.Exists(Path.Combine(panorama, "styles/custom_game/sws2cs2match/queue128.css")))
+        throw new InvalidDataException("Missing avatar stylesheet.");
     string exports = Path.Combine(plugin, "resources", "exports");
     if (Directory.Exists(exports) && Directory.EnumerateFiles(exports, "*.dll").Any())
         throw new InvalidDataException("Match must not re-export shared provider DLLs.");

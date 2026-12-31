@@ -6,6 +6,9 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
   <ItemGroup>
+    <PackageReference Include="StbImageSharp" Version="2.30.15" />
+    <Compile Include="../../src/Services/HudAvatar.cs" Link="HudAvatar.cs" />
+    <Compile Include="../../src/Services/SteamAvatar.cs" Link="SteamAvatar.cs" />
     <Compile Include="../../src/Services/NameplateLabel.cs" Link="NameplateLabel.cs" />
     <Compile Include="../../src/Services/MatchQueue.cs" Link="MatchQueue.cs" />
     <Compile Include="../../src/Services/StartClock.cs" Link="StartClock.cs" />

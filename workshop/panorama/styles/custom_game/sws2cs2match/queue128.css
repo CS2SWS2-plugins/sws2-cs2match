@@ -1,0 +1,21 @@
+/* Match-only overrides. Keep the menu's v3 color palette and blend order. */
+.map-vote .menu-box {
+    width: 430px; background-color: #10151bed; border: 1px solid #a0c5e234;
+}
+.map-vote .vote-eyebrow { color: #85e6c8; }
+.map-vote .item {
+    height: 144px; padding: 0px 10px 0px 7px;
+    background-color: #c3e0ff0c; border: 1px solid #c3e0ff18;
+}
+.map-vote .map-thumbnail {
+    width: 128px; height: 128px; margin-right: 14px; border-radius: 7px;
+    background-color: #0c1016;
+}
+.map-vote .sw-preview {
+    width: 768px; height: 1280px; transform: scale3d(0.166667, 0.1, 1);
+}
+.map-vote .sw-band { height: 160px; }
+.map-vote .item-text { font-size: 17px; font-weight: bold; }
+.map-vote .item-comment { margin-top: 4px; font-size: 13px; }
+.map-vote .vote-meta { margin-top: 6px; flow-children: down; }
+.map-vote .vote-tier { width: 100%; margin: 4px 0px 0px 0px; padding: 4px 8px; font-size: 13px; }

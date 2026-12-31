@@ -108,6 +108,38 @@ if (args.Length == 1)
 }
 Console.WriteLine("Registration and CS2KZ profile checks passed.");
 
+using (var http = new HttpClient(new AvatarFixture()))
+{
+    if (!(await SteamAvatar.Download(http, sampleId, default)).SequenceEqual(new byte[] { 1, 2 }))
+        throw new Exception("Full avatar fallback failed.");
+    try
+    {
+        await SteamAvatar.Download(http, sampleId + 1, default);
+        throw new Exception("Accepted another account's avatar.");
+    }
+    catch (InvalidDataException) { }
+}
+var pair = new int[256];
+pair[0] = pair[3] = pair[132] = pair[135] = pair[255] = 1;
+var encoded = HudAvatar.EncodeHd(pair, 1);
+if (encoded.Length != 64 || !encoded.StartsWith("▘▝▖▗") || encoded[^1] != '▗')
+    throw new Exception("HD quadrant or alignment error.");
+
+if (args.Length == 1)
+{
+    using var client = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false }) { Timeout = TimeSpan.FromSeconds(12) };
+    byte[] picture = await SteamAvatar.Download(client, ulong.Parse(Path.GetFileNameWithoutExtension(args[0])), default);
+    foreach (bool hd in new[] { false, true })
+    {
+        var avatar = HudAvatar.Decode(picture, hd);
+        if (avatar.Rows.Length != (hd ? 32 : 24) ||
+            avatar.Rows.Any(rows => rows.Length != (hd ? 8 : 6) ||
+                rows.Any(line => System.Text.Encoding.UTF8.GetByteCount(line) > 252 || hd && line.Length > 64)))
+            throw new Exception("Portrait exceeds layout capacity.");
+        Console.WriteLine($"Steam full image decoded, {avatar.Rows.Length} layers, {avatar.Rows[0].Length} lines per layer.");
+    }
+}
+
 for (int i = 0; i < 10; i++)
 {
     if (StartClock.Remaining(i * 1000) != 10 - i || StartClock.Remaining(i * 1000 + 999) != 10 - i)
@@ -208,5 +240,30 @@ sealed class ProfileFixture(string player, string classic, string vanilla,
         };
         if (json == "timeout") throw new TaskCanceledException();
         return Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content = new StringContent(json) });
+    }
+}
+
+sealed class AvatarFixture : HttpMessageHandler
+{
+    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+    {
+        var uri = request.RequestUri!;
+        string hash = new('a', 40);
+        if (uri.Host == "api.cs2kz.org")
+            return Task.FromResult(new HttpResponseMessage
+            {
+                Content = new StringContent(System.Text.Json.JsonSerializer.Serialize(new
+                {
+                    id = "STEAM_1:1:1",
+                    avatar_url = $"https://avatars.steamstatic.com/{hash}_medium.jpg"
+                }))
+            });
+        if (uri.Host == "steamcommunity.com")
+            return Task.FromResult(new HttpResponseMessage { Content = new StringContent("<profile><steamID64>0</steamID64></profile>") });
+        if (uri.AbsolutePath != $"/{hash}_full.jpg") throw new Exception("Requested a thumbnail.");
+        if (uri.Host == "avatars.steamstatic.com")
+            return Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.NotFound));
+        if (uri.Host != "avatars.fastly.steamstatic.com") throw new Exception("Unexpected CDN.");
+        return Task.FromResult(new HttpResponseMessage { Content = new ByteArrayContent([1, 2]) });
     }
 }
