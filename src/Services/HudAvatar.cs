@@ -88,42 +88,29 @@ internal sealed record HudAvatar(string[] Colors, string[][] Rows, string[] Back
                 for (var row = 0; row < rowsPerBand; row++)
                 {
                     var pair = indices.AsSpan(row * 2 * side, 2 * side);
-                    rows[layer][row] = side == LegacySize ? EncodeRow(pair, flag) : EncodeHd(pair, flag);
+                    rows[layer][row] = EncodeRow(pair, flag);
                 }
             }
         }
         return new HudAvatar(colors, rows, backgrounds);
     }
 
-    // The dedicated layout has 64 monospaced cells per row. Each cell
-    // preserves all four quadrants and stays within the HUD string limit.
-    internal static string EncodeHd(ReadOnlySpan<int> pixels, int flag)
-    {
-        Span<char> line = stackalloc char[64];
-        for (int i = 0; i < line.Length; i++)
-        {
-            int x = i * 2;
-            int bits = ((pixels[x] & flag) != 0 ? 1 : 0) |
-                ((pixels[x + 1] & flag) != 0 ? 2 : 0) |
-                ((pixels[x + 128] & flag) != 0 ? 4 : 0) |
-                ((pixels[x + 129] & flag) != 0 ? 8 : 0);
-            line[i] = Glyphs[bits];
-        }
-        return new string(line.TrimEnd(Glyphs[0]));
-    }
-
     // Find the minimum-error line of variable-width glyphs for two scanlines.
     // Every mask ends at the same coordinate, even when most of it is blank.
-    private static string EncodeRow(ReadOnlySpan<int> pixels, int flag)
+    internal static string EncodeRow(ReadOnlySpan<int> pixels, int flag)
     {
-        const int width = LegacySize * 4;
+        // The HD stylesheet uses the same fonts as v3. A blank, half block and
+        // quadrant can all come from different fallback fonts on the same line.
+        int side = pixels.Length / 2;
+        int margin = side == LegacySize ? Margin : 0;
+        int width = side * 4;
         Span<int> top = stackalloc int[width + 1];
         Span<int> bottom = stackalloc int[width + 1];
         top[0] = bottom[0] = 0;
         for (int x = 0; x < width; x++)
         {
             top[x + 1] = top[x] + ((pixels[x / 4] & flag) == 0 ? 0 : 1);
-            bottom[x + 1] = bottom[x] + ((pixels[LegacySize + x / 4] & flag) == 0 ? 0 : 1);
+            bottom[x + 1] = bottom[x] + ((pixels[side + x / 4] & flag) == 0 ? 0 : 1);
         }
         if (top[width] + bottom[width] == 0) return "";
 
@@ -131,13 +118,16 @@ internal sealed record HudAvatar(string[] Colors, string[][] Rows, string[] Back
         Span<int> choice = stackalloc int[width];
         cost.Fill(100000);
         cost[width] = 0;
-        for (int x = width - 4; x >= 0; x--)
+        for (int x = width - 1; x >= 0; x--)
         {
             for (int bits = 0; bits < Glyphs.Length; bits++)
             {
-                int end = x + Advance(bits);
-                if (end > width) continue;
-                int mid = (x + end) / 2;
+                // The preview clips the last cell. Do not force padding on the
+                // left just to make a solid run end at an exact glyph boundary.
+                int advance = Advance(bits);
+                if (side == LegacySize && x + advance > width) continue;
+                int end = Math.Min(width, x + advance);
+                int mid = Math.Min(width, x + advance / 2);
                 int error = cost[end] + Errors(top, x, mid, bits & 1) + Errors(top, mid, end, bits & 2)
                     + Errors(bottom, x, mid, bits & 4) + Errors(bottom, mid, end, bits & 8);
                 if (error >= cost[x]) continue;
@@ -145,10 +135,15 @@ internal sealed record HudAvatar(string[] Colors, string[][] Rows, string[] Back
                 choice[x] = bits;
             }
         }
-        var line = new System.Text.StringBuilder(Margin + LegacySize);
-        line.Append(Glyphs[0], Margin);
+        var line = new System.Text.StringBuilder(margin + side);
+        line.Append(Glyphs[0], margin);
         for (int x = 0; x < width; x += Advance(choice[x])) line.Append(Glyphs[choice[x]]);
-        return line.ToString().TrimEnd(Glyphs[0]);
+        var result = line.ToString().TrimEnd(Glyphs[0]);
+        // A sparse HD row can exceed the dialog limit with a lone far-right
+        // mark. Keep the prefix intact instead of truncating a UTF-8 glyph.
+        while (result.Length > 84 && System.Text.Encoding.UTF8.GetByteCount(result) > 252)
+            result = result[..^1].TrimEnd(Glyphs[0]);
+        return result;
 
         static int Errors(ReadOnlySpan<int> prefix, int start, int end, int filled)
         {

@@ -145,7 +145,7 @@ public partial class Sws2Cs2Match(ISwiftlyCore core) : BasePlugin(core)
         _queue = queue;
         _plates = new Nameplates(Core, testMode);
         _plates.Start();
-        _hud = new QueueHud(Core, queue, testMode, () => _menus, Bound);
+        _hud = new QueueHud(Core, queue, testMode, () => _menus, Bound, slot => _rails.GetValueOrDefault(slot));
         _hud.Start();
     }
 
@@ -330,7 +330,7 @@ public partial class Sws2Cs2Match(ISwiftlyCore core) : BasePlugin(core)
         _race = null;
         if (_queue == null || _plates == null) return;
         _queue.Locked = false;
-        _hud = new QueueHud(Core, _queue, _plates.TestMode, () => _menus, Bound);
+        _hud = new QueueHud(Core, _queue, _plates.TestMode, () => _menus, Bound, slot => _rails.GetValueOrDefault(slot));
         _hud.Start();
         Core.PlayerManager.SendChat(manual ? "管理员已取消开赛，已解除冻结并恢复报名。" : "选手未能全部到达起点，已解除冻结并恢复报名。");
     }

@@ -8,7 +8,7 @@ using Sws2Cs2Menus.Contracts;
 
 namespace Sws2Cs2Match.Services;
 
-internal sealed class QueueHud(ISwiftlyCore core, MatchQueue queue, bool testMode, Func<IMenuService?> menus, Func<IPlayer, bool> bound) : IDisposable
+internal sealed class QueueHud(ISwiftlyCore core, MatchQueue queue, bool testMode, Func<IMenuService?> menus, Func<IPlayer, bool> bound, Func<int, ControlHud?> railFor) : IDisposable
 {
     private const string Layout = "panorama/layout/custom_game/sws2cs2menus/menu.vxml_c";
     private const string HdLayout = "panorama/layout/custom_game/sws2cs2match/queue128.vxml_c";
@@ -80,14 +80,26 @@ internal sealed class QueueHud(ISwiftlyCore core, MatchQueue queue, bool testMod
             foreach (var panel in _panels) panel.Release(args.PlayerId);
     }
 
+    public int PageFor(int slot) => Math.Min(Current(slot)?.Page ?? 0, queue.Pages - 1);
+
+    public void NavigateFromRail(int slot, string button)
+    {
+        if (!Ready || Current(slot) is not { } cursor || railFor(slot) is not { Valid: true } rail) return;
+        cursor.Navigate(button, queue.Pages);
+        rail.DrawQueue(cursor.Page, queue.Pages);
+    }
+
     private void Clicked(IOnCustomHudClickedEvent args)
     {
         if (args.ButtonId is not ("sw_prev" or "sw_next") || !Ready ||
             Current(args.PlayerId) is not { } cursor || cursor.Page >= _panels.Count ||
             args.CustomHudLayout is not { IsValidEntity: true } clicked ||
-            _panels[cursor.Page].Entity.Index != clicked.Index || !_panels[cursor.Page].Active(args.PlayerId) ||
+            _panels[cursor.Page].Entity.Index != clicked.Index ||
             Hidden(core.PlayerManager.GetPlayer(args.PlayerId)!)) return;
-        cursor.Click(args.ButtonId, queue.Pages, Environment.TickCount64);
+        if (railFor(args.PlayerId) != null)
+            NavigateFromRail(args.PlayerId, args.ButtonId);
+        else if (_panels[cursor.Page].Active(args.PlayerId))
+            cursor.Click(args.ButtonId, queue.Pages, Environment.TickCount64);
     }
 
     private bool Mounted(string path) => core.GameFileSystem.FileExists(path, "GAME") ||
@@ -333,7 +345,7 @@ internal sealed class QueueHud(ISwiftlyCore core, MatchQueue queue, bool testMod
             Class("sw_prev", "disabled", page == 0);
             Class("sw_next", "disabled", page == queue.Pages - 1);
             Text("sw_page", $"{page + 1} / {queue.Pages}");
-            Text("sw_footer", queue.Locked ? (queue.Pages > 1 ? "报名已锁定 · 长按 E 翻页" : "报名已锁定") : queue.Pages > 1 ? "长按 E 用鼠标翻页 · !bl 报名" : "聊天输入 !bl 报名参赛");
+            Text("sw_footer", queue.Locked ? (queue.Pages > 1 ? "报名已锁定 · 长按 E 翻页" : "报名已锁定") : queue.Pages > 1 ? "长按 E 翻页 · !bl 报名" : "聊天输入 !bl 报名参赛");
             for (int i = 0; i < MatchQueue.PageSize; i++)
             {
                 int index = page * MatchQueue.PageSize + i;

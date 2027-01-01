@@ -1,3 +1,5 @@
+本次升级沿用原工坊 ID。合并 panorama 后重新编译 queue128.css、control.xml、control.css，保留 queue128.xml 与菜单原有资源。超过五人时，长按 E，管理员通过右侧「比赛队列」箭头切换左侧页码，普通玩家使用左侧箭头。松开再按应保留各自页码，选手管理翻页不应改变左侧页码。
+
 # 右侧管理员面板
 
 将本目录的 panorama 合并进原 sws2cs2menus 工程。在 Workshop Tools 编译 layout/custom_game/sws2cs2match/control.xml 和 styles/custom_game/sws2cs2match/control.css。更新原条目并保留工坊 ID。确保服务器和客户端已挂载 control.vxml_c 及 control.vcss_c。

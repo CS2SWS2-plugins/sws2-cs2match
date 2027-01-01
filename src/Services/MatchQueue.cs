@@ -67,6 +67,12 @@ internal sealed class QueueCursor(ulong session)
     public void Click(string button, int pages, long now)
     {
         if (!Refresh(pages, false, now)) return;
+        Navigate(button, pages);
+    }
+
+    // The admin rail already verified the hold, session and source entity.
+    public void Navigate(string button, int pages)
+    {
         int delta = button switch { "sw_prev" => -1, "sw_next" => 1, _ => 0 };
         Page = Math.Clamp(Page + delta, 0, pages - 1);
     }

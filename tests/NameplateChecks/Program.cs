@@ -161,6 +161,14 @@ viewer.SetKey(true, 33000);
 if (viewer.Refresh(1, false, 33500) || viewer.Page != 0 || viewer.Refresh(2, false, 34000))
     throw new Exception("Removed page or stale capture.");
 
+viewer.Navigate("sw_next", 3);
+viewer.Navigate("sw_next", 3);
+viewer.Navigate("sw_next", 3);
+viewer.Navigate("mc_prev", 3);
+if (viewer.Page != 2 || spectator.Page != 0) throw new Exception("Admin queue/roster isolation.");
+viewer.Navigate("sw_prev", 3);
+if (viewer.Page != 1 || viewer.Refresh(3, false, 35000)) throw new Exception("Rail needs no second capture.");
+
 const ulong sampleId = 76561197960265731;
 const string sample = """{"id":"STEAM_1:1:1","ckz_rating":0,"vnl_rating":4786.66649}""";
 const string empty = """{"total":0,"values":[]}""";
@@ -220,11 +228,19 @@ using (var http = new HttpClient(new AvatarFixture()))
     }
     catch (InvalidDataException) { }
 }
-var pair = new int[256];
-pair[0] = pair[3] = pair[132] = pair[135] = pair[255] = 1;
-var encoded = HudAvatar.EncodeHd(pair, 1);
-if (encoded.Length != 64 || !encoded.StartsWith("▘▝▖▗") || encoded[^1] != '▗')
-    throw new Exception("HD quadrant or alignment error.");
+// Compare the positions of vertical edges after different blank/solid runs.
+for (int start = 0; start <= 128; start++)
+{
+    var pair = new int[256];
+    for (int x = start; x < 128; x++) pair[x] = pair[x + 128] = 1;
+    var line = HudAvatar.EncodeRow(pair, 1);
+    int offset = line.TakeWhile(c => c == HudAvatar.Glyphs[0]).Count() * HudAvatar.Advance(0);
+    int end = line.Sum(c => HudAvatar.Advance(HudAvatar.Glyphs.IndexOf(c)));
+    if (System.Text.Encoding.UTF8.GetByteCount(line) > 252 || end > 527 ||
+        start < 122 && (offset != start * 4 || end < 512))
+        throw new Exception($"HD alignment error at {start}: {offset}..{end}");
+}
+Console.WriteLine("Variable-width portrait alignment checks passed.");
 
 if (args.Length == 1)
 {
@@ -235,7 +251,7 @@ if (args.Length == 1)
         var avatar = HudAvatar.Decode(picture, hd);
         if (avatar.Rows.Length != (hd ? 32 : 24) ||
             avatar.Rows.Any(rows => rows.Length != (hd ? 8 : 6) ||
-                rows.Any(line => System.Text.Encoding.UTF8.GetByteCount(line) > 252 || hd && line.Length > 64)))
+                rows.Any(line => System.Text.Encoding.UTF8.GetByteCount(line) > 252)))
             throw new Exception("Portrait exceeds layout capacity.");
         Console.WriteLine($"Steam full image decoded, {avatar.Rows.Length} layers, {avatar.Rows[0].Length} lines per layer.");
     }

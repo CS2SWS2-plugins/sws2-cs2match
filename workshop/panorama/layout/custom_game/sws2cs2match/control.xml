@@ -34,6 +34,11 @@
         <Label id="mc_page" text="{s:mc_page}" hittest="false" />
         <Button class="arrow" id="mc_next"><Label text="›" hittest="false" /></Button>
       </Panel>
+      <Panel class="pages hidden" id="mc_queue" hittest="false">
+        <Button class="arrow" id="mc_queue_prev"><Label text="‹" hittest="false" /></Button>
+        <Label id="mc_queue_page" text="{s:mc_queue_page}" hittest="false" />
+        <Button class="arrow" id="mc_queue_next"><Label text="›" hittest="false" /></Button>
+      </Panel>
       <Label class="footer" text="松开 E 收起　·　!match off 退出" hittest="false" />
     </Panel>
   </Panel>

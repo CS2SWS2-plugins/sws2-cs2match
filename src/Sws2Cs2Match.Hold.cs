@@ -93,6 +93,12 @@ public partial class Sws2Cs2Match
             Core.PlayerManager.GetPlayer(slot) is not { IsValid: true } player || !Bound(player) ||
             _menus is not { IsAvailable: true } menus || !OwnsPanel(player, menus)) return;
         if (!CanControl(player)) { Unbind(slot); return; }
+        // Only the rail captures admin input. Queue and roster use separate cursors.
+        if (args.ButtonId is "mc_queue_prev" or "mc_queue_next")
+        {
+            _hud?.NavigateFromRail(slot, args.ButtonId == "mc_queue_prev" ? "sw_prev" : "sw_next");
+            return;
+        }
         var option = hud.Select(args.ButtonId, panel.Menu, Core.Engine.GlobalVars.MapName, panel.State, panel.View);
         if (option is not { Enabled: true, Selected: { } select }) return;
         // The match builder registers only synchronous actions.

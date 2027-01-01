@@ -272,6 +272,7 @@ public partial class Sws2Cs2Match
         var menu = builder.Build();
         if (_rails.TryGetValue(admin.PlayerID, out var hud))
         {
+            hud.DrawQueue(_hud?.PageFor(admin.PlayerID) ?? 0, _hud == null ? 0 : _queue?.Pages ?? 0);
             hud.Draw(menu, Core.Engine.GlobalVars.MapName, state, view);
             _panels[admin.PlayerID] = new(admin.SessionId, menu, state, view, selected);
             return;

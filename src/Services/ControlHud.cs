@@ -42,6 +42,15 @@ internal sealed class ControlHud(int slot, CCSCustomHudLayout entity, int roster
         _captured = true;
     }
 
+    public void DrawQueue(int page, int pages)
+    {
+        Class("mc_queue", "hidden", pages <= 1);
+        if (pages <= 1) return;
+        Text("mc_queue_page", $"比赛队列   {page + 1} / {pages}");
+        Class("mc_queue_prev", "disabled", page == 0);
+        Class("mc_queue_next", "disabled", page == pages - 1);
+    }
+
     public void Draw(IMenuDefinition menu, string map, ControlState state, PanelView view)
     {
         int pages = Math.Max(1, (menu.Options.Count + 4) / 5);
