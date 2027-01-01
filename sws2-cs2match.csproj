@@ -1,0 +1,63 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <GenerateAssemblyInfo>true</GenerateAssemblyInfo>
+    <CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies>
+    <AssemblyName>sws2-cs2match</AssemblyName>
+    <RootNamespace>Sws2Cs2Match</RootNamespace>
+    <OutputPath>$(MSBuildThisFileDirectory)build/</OutputPath>
+    <PublishDir>$(OutputPath)publish/sws2-cs2match</PublishDir>
+    <!-- The contract repositories are cloned into the workspace by CI; keep their
+         sources out of this project's default item globs. -->
+    <DefaultItemExcludes>$(DefaultItemExcludes);sws2-cs2admin/**;sws2-cs2menus/**;tests/**</DefaultItemExcludes>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="StbImageSharp" Version="2.30.15" />
+    <None Update="THIRD-PARTY-NOTICES.txt" CopyToPublishDirectory="PreserveNewest" />
+    <None Update="workshop/**/*" CopyToPublishDirectory="PreserveNewest" />
+    <PackageReference Include="SwiftlyS2.CS2" Version="*" ExcludeAssets="runtime" PrivateAssets="all" />
+    <!-- Avoid the vulnerable transitive MySqlConnector version in current SwiftlyS2 releases. -->
+    <PackageReference Include="MySqlConnector" Version="2.6.2" ExcludeAssets="runtime" PrivateAssets="all" />
+  </ItemGroup>
+
+  <PropertyGroup>
+    <Sws2Cs2AdminContractsProject Condition="Exists('sws2-cs2admin/contracts/Sws2Cs2Admin.Contracts.csproj')">sws2-cs2admin/contracts/Sws2Cs2Admin.Contracts.csproj</Sws2Cs2AdminContractsProject>
+    <Sws2Cs2MenusContractsProject Condition="Exists('sws2-cs2menus/contracts/Sws2Cs2Menus.Contracts.csproj')">sws2-cs2menus/contracts/Sws2Cs2Menus.Contracts.csproj</Sws2Cs2MenusContractsProject>
+    <Sws2Cs2AdminContractsProject Condition="'$(Sws2Cs2AdminContractsProject)' == ''">../sws2-cs2admin/contracts/Sws2Cs2Admin.Contracts.csproj</Sws2Cs2AdminContractsProject>
+    <Sws2Cs2MenusContractsProject Condition="'$(Sws2Cs2MenusContractsProject)' == ''">../sws2-cs2menus/contracts/Sws2Cs2Menus.Contracts.csproj</Sws2Cs2MenusContractsProject>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="$(Sws2Cs2AdminContractsProject)" Private="false" />
+    <ProjectReference Include="$(Sws2Cs2MenusContractsProject)" Private="false" />
+  </ItemGroup>
+
+  <Target Name="PrepareContracts">
+    <MSBuild Projects="$(Sws2Cs2AdminContractsProject)" Targets="GetTargetPath" Properties="Configuration=$(Configuration)">
+      <Output TaskParameter="TargetOutputs" ItemName="AdminContractsTargetPath" />
+    </MSBuild>
+    <MSBuild Projects="$(Sws2Cs2MenusContractsProject)" Targets="GetTargetPath" Properties="Configuration=$(Configuration)">
+      <Output TaskParameter="TargetOutputs" ItemName="MenusContractsTargetPath" />
+    </MSBuild>
+    <!-- Only admin and menus own these exports. Remove legacy copies on incremental builds. -->
+    <Delete Files="$(OutDir)resources/exports/Sws2Cs2Admin.Contracts.dll;$(OutDir)resources/exports/Sws2Cs2Menus.Contracts.dll" />
+    <Copy SourceFiles="@(AdminContractsTargetPath)" DestinationFolder="$(OutDir)" />
+    <Copy SourceFiles="@(MenusContractsTargetPath)" DestinationFolder="$(OutDir)" />
+  </Target>
+
+  <Target Name="CopyContracts" AfterTargets="Build" DependsOnTargets="PrepareContracts" />
+
+  <Target Name="CreateZip" AfterTargets="Publish" DependsOnTargets="PrepareContracts">
+    <!-- Only admin and menus own these exports. Remove legacy copies on incremental builds. -->
+    <Delete Files="$(PublishDir)resources/exports/Sws2Cs2Admin.Contracts.dll;$(PublishDir)resources/exports/Sws2Cs2Menus.Contracts.dll" />
+    <Copy SourceFiles="@(AdminContractsTargetPath)" DestinationFolder="$(PublishDir)" />
+    <Copy SourceFiles="@(MenusContractsTargetPath)" DestinationFolder="$(PublishDir)" />
+    <ZipDirectory SourceDirectory="$(PublishDir)../" DestinationFile="$(OutputPath)../$(AssemblyName).zip" Overwrite="true" />
+  </Target>
+
+</Project>

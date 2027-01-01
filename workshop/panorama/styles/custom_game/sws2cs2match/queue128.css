@@ -1,0 +1,31 @@
+/* Keep the v3 palette and the full 128-sample portrait inside an 88px square. */
+.map-vote .menu-box {
+    width: 352px; margin-left: 14px; background-color: #10151bed; border: 1px solid #a0c5e234;
+}
+.map-vote .window-header { height: 50px; padding: 0px 12px; }
+.map-vote .vote-eyebrow { color: #85e6c8; font-size: 10px; }
+.map-vote .vote-title { font-size: 14px; }
+.map-vote .content { padding: 6px 7px 2px 7px; }
+.map-vote .item {
+    height: 100px; margin-bottom: 4px; padding: 0px 6px 0px 5px;
+    background-color: #c3e0ff0c; border: 1px solid #c3e0ff18;
+}
+.map-vote .map-thumbnail {
+    width: 88px; height: 88px; margin-right: 9px; border-radius: 5px;
+    background-color: #0c1016;
+}
+.map-vote .sw-preview {
+    width: 768px; height: 1280px; transform: scale3d(0.11458333, 0.06875, 1);
+}
+.map-vote .sw-band { height: 160px; }
+.map-vote .item-text { font-size: 15px; font-weight: bold; }
+.map-vote .item-comment { margin-top: 1px; font-size: 12px; }
+.map-vote .vote-meta { margin-top: 2px; flow-children: down; }
+.map-vote .vote-tier { width: 100%; margin: 2px 0px 0px 0px; padding: 1px 5px; font-size: 12px; }
+.map-vote .menu-footer { height: 38px; padding: 0px 9px; }
+.map-vote .page-btn { width: 36px; height: 30px; }
+.map-vote .page-text { width: 52px; }
+.map-vote .vote-key { margin-right: 6px; }
+.map-vote .close-btn { width: 32px; height: 32px; background-color: #ffffff0e; }
+.map-vote .close-btn:hover { background-color: #ff89893d; }
+.map-vote .close-btn Label { font-size: 22px; color: #edf3fa; }
