@@ -143,6 +143,25 @@ if (opens != 2 || !holds[3].Timer.IsCancellationRequested)
     throw new Exception("Reopening or cancelling a held HUD failed.");
 Console.WriteLine("Admin hold, release and rapid re-press passed.");
 
+var starters = Enumerable.Range(0, 7).Select(i => new Runner(i, (ulong)i, (ulong)i, false, $"P{i}")).ToArray();
+var race = new MatchResults(starters);
+race.Record(starters[0], 81234);
+race.Record(starters[0], 100);
+race.Record(starters[1], 60001);
+race.Record(starters[2], 60001);
+race.Record(starters[3] with { Session = 987 }, 999);
+race.Record(starters[4], -1);
+var standings = race.Rank();
+if (race.Complete || standings.Length != 7 || standings[0].Rank != 1 || standings[1].Rank != 1 ||
+    standings[2].Rank != 3 || standings[2].Time != "01:21.234" ||
+    standings.Skip(3).Any(row => row.Rank != null || row.Time != "未完赛"))
+    throw new Exception("Incorrect final results or unfinished runners.");
+race.Remove(starters[3]);
+foreach (var finisher in starters.Skip(4)) race.Record(finisher, 1234);
+if (!race.Complete || race.Rank().Length != 6 || new MatchResults([]).Complete)
+    throw new Exception("Automatic completion failed.");
+Console.WriteLine("Final rankings, first finish, ties and DNF passed.");
+
 var viewer = new QueueCursor(100);
 var spectator = new QueueCursor(101);
 viewer.SetKey(true, 100);

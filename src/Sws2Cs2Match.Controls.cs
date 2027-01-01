@@ -58,6 +58,12 @@ public partial class Sws2Cs2Match
 
     private void RefreshPanels()
     {
+        _race?.Collect();
+        if (_race?.Results?.Complete == true)
+        {
+            EndRace(true);
+            return;
+        }
         if (_panels.Count == 0) return;
         if (_menus is not { IsAvailable: true } menus)
         {
@@ -105,7 +111,7 @@ public partial class Sws2Cs2Match
             PanelView.ConfirmRestart => "确认重赛并清除本轮计时？",
             PanelView.Roster => state.Stage == MatchStage.Ended ? "上场选手名单" : "参赛选手",
             PanelView.ConfirmStart => "确认集合选手？",
-            PanelView.ConfirmStop => state.Test ? "确认退出测试？" : "确认结束本场？",
+            PanelView.ConfirmStop => state.Test && state.Stage != MatchStage.Running ? "确认退出测试？" : "确认结束本场？",
             _ => $"比赛控制  ·  {state.Title}"
         };
         var confirm = view is PanelView.ConfirmStart or PanelView.ConfirmStop or PanelView.ConfirmRestart or PanelView.ConfirmRemove;
@@ -157,8 +163,8 @@ public partial class Sws2Cs2Match
         void Roster() => Button("roster", $"选手管理  ·  {state.Count} 人",
             state.CanStop ? "查看名单、观战或移除选手" : "查看上场报名顺位和 SteamID64",
             _ => Open(PanelView.Roster), state.Count > 0);
-        void Stop() => Button("stop", state.Test ? "退出 Bot 测试" : "结束本场",
-            state.Test ? "清除测试队列，恢复测试前的准备状态" : "解除冻结，关闭名牌和起点保护",
+        void Stop() => Button("stop", state.Test && state.Stage != MatchStage.Running ? "退出 Bot 测试" : "结束本场",
+            state.Stage == MatchStage.Running ? "公布排名和用时，未完成者显示未完赛" : state.Test ? "清除测试队列，恢复测试前的准备状态" : "解除冻结，关闭名牌和起点保护",
             _ => Open(PanelView.ConfirmStop), destructive: true);
 
         if (view == PanelView.Registration)
@@ -240,8 +246,8 @@ public partial class Sws2Cs2Match
                 }, restart ? state.Count > 0 : state.CanStart);
             }
             else
-                Button("finish", state.Test ? "确认退出测试" : "确认结束本场", "停止当前流程，恢复正常起点触发。",
-                    p => { if (state.Test) SetTest(p, false); else StopRace(p); }, state.CanStop, true);
+                Button("finish", state.Test && state.Stage != MatchStage.Running ? "确认退出测试" : "确认结束本场", "停止当前流程，恢复正常起点触发。",
+                    p => { if (state.Test && state.Stage != MatchStage.Running) SetTest(p, false); else StopRace(p); }, state.CanStop, true);
         }
         else if (!state.CanStop)
         {

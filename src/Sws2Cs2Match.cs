@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Logging;
 using SwiftlyS2.Shared;
 using SwiftlyS2.Shared.Commands;
 using SwiftlyS2.Shared.Events;
@@ -118,8 +119,11 @@ public partial class Sws2Cs2Match(ISwiftlyCore core) : BasePlugin(core)
 
         if (enable)
         {
-            _suspendedQueue = _queue;
-            _suspendedStart = _start;
+            if (_queue != null)
+            {
+                _suspendedQueue = _queue;
+                _suspendedStart = _start;
+            }
             _start = null;
             StartPreparation(new MatchQueue(), true);
             player.SendChat($"已开启 Bot 测试，已创建 {_plates!.Count} 个名牌。输入 !bl 报名，!bl bot 添加一名 Bot。");
@@ -222,6 +226,7 @@ public partial class Sws2Cs2Match(ISwiftlyCore core) : BasePlugin(core)
         _spectate.Remove(args.PlayerId);
         Unbind(args.PlayerId);
         _panels.Remove(args.PlayerId);
+        _race?.Collect();
         _race?.Release(args.PlayerId);
         _queue?.Remove(args.PlayerId);
         _suspendedQueue?.Remove(args.PlayerId);
@@ -258,6 +263,16 @@ public partial class Sws2Cs2Match(ISwiftlyCore core) : BasePlugin(core)
             return;
         }
 
+        if (_suspendedQueue is { } resume)
+        {
+            _start = _suspendedStart;
+            _suspendedQueue = null;
+            _suspendedStart = null;
+            StartPreparation(resume, false);
+            BindControls(player);
+            Core.PlayerManager.SendChat("已恢复测试前的比赛报名。");
+            return;
+        }
         StartPreparation(new MatchQueue(), false);
         BindControls(player);
         Core.PlayerManager.SendChat($"{Helper.ChatColors.Red}管理员开启了比赛模式，使用!bl报名参赛");
@@ -314,12 +329,20 @@ public partial class Sws2Cs2Match(ISwiftlyCore core) : BasePlugin(core)
             return;
         }
 
+        MatchTimer timer;
+        try { timer = new MatchTimer(Core.GameFilesDirectory); }
+        catch (Exception ex)
+        {
+            Core.Logger.LogWarning("比赛计时接口连接失败：{Reason}", ex.Message);
+            admin.SendChat("无法获取官方成绩，请检查 meta list 中的 SWS2 Match Timer 和 CS2KZ。");
+            return;
+        }
         _hud?.Dispose();
         _hud = null;
         _revision++;
         _race?.Dispose();
         Core.PlayerManager.SendChat($"{(restart ? "重新开始比赛" : "正在集合选手")}，规则 {_queue.Rules.Summary}。");
-        _race = new RaceStart(Core, start, _queue, () => ResumePreparation(false));
+        _race = new RaceStart(Core, start, _queue, timer, () => ResumePreparation(false));
         _race.Begin();
     }
 
@@ -344,13 +367,41 @@ public partial class Sws2Cs2Match(ISwiftlyCore core) : BasePlugin(core)
     {
         if (_queue == null)
         {
-            admin.SendChat("当前没有比赛。");
+            if (_hud != null)
+            {
+                _hud.Dispose();
+                _hud = null;
+                Core.PlayerManager.SendChat("已收起本场成绩。");
+            }
+            else admin.SendChat("当前没有比赛。");
             return;
         }
+        EndRace(false);
+    }
+
+    private void EndRace(bool automatic)
+    {
+        if (_queue == null) return;
+        _race?.Collect();
+        var standings = _race?.Results?.Rank();
+        var rules = _queue.Rules;
+        var suspended = _suspendedQueue;
+        var origin = _suspendedStart;
         CloseControls();
         _previous = _queue.Entries.ToArray();
         ResetMatch();
-        Core.PlayerManager.SendChat("管理员已结束比赛模式。");
+        Core.PlayerManager.SendChat(automatic ? "全部参赛选手已完赛，比赛结束。" : "管理员已结束比赛模式。");
+        if (standings is not { Length: > 0 }) return;
+        if (suspended != null)
+        {
+            _suspendedQueue = suspended;
+            _suspendedStart = origin;
+            Core.PlayerManager.SendChat("输入 !match 恢复测试前的报名名单。");
+        }
+        var board = new MatchQueue { Rules = rules };
+        foreach (var row in standings) board.Join(row.Player, out _);
+        _hud = new QueueHud(Core, board, false, () => _menus, Bound, slot => _rails.GetValueOrDefault(slot), standings);
+        _hud.Start();
     }
 
     private void OnMapUnload(IOnMapUnloadEvent args)

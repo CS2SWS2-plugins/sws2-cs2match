@@ -1,6 +1,14 @@
 # sws2-cs2match
 
-专为 CS2KZ 跑图比赛开发的 SwiftlyS2 插件。先加载 `sws2-cs2menus` 和 `sws2-cs2admin`，将比赛插件的 ZIP 解压到 `csgo/addons/swiftlys2/plugins/`，再加载 `sws2-cs2match`。
+专为 CS2KZ 跑图比赛开发的 SwiftlyS2 插件。先加载 `sws2-cs2menus` 和 `sws2-cs2admin`，停服后将新版 Linux x64 整包解压到 `game/csgo/`，保留 addons 目录结构，然后启动服务器。
+
+## 比赛结算
+
+在 `meta list` 确认官方 CS2KZ v0.0.205 和 SWS2 Match Timer 均已加载。后者通过 Metamod 订阅 ICS2KZ002，使用官方 Main 主赛道的完赛秒数，不替换 CS2KZ。连接失败时保留报名和准备状态并提示管理员，避免开跑后没有成绩。已有紧凑队列工坊无需更新。
+
+GO 后每人只记首次有效成绩。全员完赛，或管理员在跑图中结束本场，左侧显示最终排名。毫秒相同并列，未完赛者放在末尾。断线保留成绩，未完赛离线者需手动结束，管理员移除的选手不参与结算。长按 E 翻页。再次输入 `!match off`、开始下一场或换图时收起。取消准备或倒计时不生成成绩。
+
+本地打包时在 dotnet publish 后执行 `bash native/build.sh` 和 `python3 native/package.py build/sws2-cs2match.zip build/match-linux.zip`。
 
 ## 从旧包升级或处理热重载异常
 

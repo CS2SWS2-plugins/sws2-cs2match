@@ -55,6 +55,7 @@ public partial class Sws2Cs2Match
             return;
         }
         var target = ResolveRunner(runner);
+        _race?.Results?.Remove(runner);
         _queue.Remove(runner.Slot);
         _revision++;
         _hud?.Forget(runner.Slot);

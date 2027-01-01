@@ -117,7 +117,10 @@ jobs:
       - name: Check ZIP metadata and plugin loading twice
         run: dotnet run --project tests/PackageChecks -c Release -- build/sws2-cs2match.zip
 
-      - name: Rename package
+      - name: Build Linux CS2KZ timer listener
+        run: bash native/build.sh
+
+      - name: Package Linux server files
         id: package
         env:
           VERSION: ${{ needs.version.outputs.version }}
@@ -126,7 +129,7 @@ jobs:
           SOURCE="build/sws2-cs2match.zip"
           TARGET="build/sws2-cs2match-v${VERSION}.zip"
           test -f "$SOURCE"
-          mv "$SOURCE" "$TARGET"
+          python3 native/package.py "$SOURCE" "$TARGET"
           echo "path=${TARGET}" >> "$GITHUB_OUTPUT"
 
       - name: Upload test package
@@ -161,7 +164,7 @@ jobs:
               '',
               'Download the zip from the **Artifacts** section of this workflow run.',
               '',
-              '**Install:** extract it into `csgo/addons/swiftlys2/plugins/` and load `sws2-cs2match`. Load `sws2-cs2menus` and `sws2-cs2admin` first. The queue uses the sws2-cs2menus HUD layout.',
+              '**Install:** extract it into `game/csgo/` and restart the Linux server. Load `sws2-cs2menus` and `sws2-cs2admin` first. The queue uses the sws2-cs2menus HUD layout.',
               '',
               `[Open workflow run](${runUrl})`
             ].join('\n');
@@ -218,6 +221,6 @@ jobs:
 
           ### Install
           Upgrading from a package with shared exports? Stop the server, move the old match directory outside plugins and install into a clean directory.
-          Extract the zip into \`csgo/addons/swiftlys2/plugins/\`. Load sws2-cs2menus and sws2-cs2admin first. The queue uses the sws2-cs2menus HUD layout.
+          Extract the zip into \`game/csgo/\`. Restart the Linux server and verify SWS2 Match Timer in meta list. Load sws2-cs2menus and sws2-cs2admin first. The queue uses the sws2-cs2menus HUD layout.
           EOF
           gh release create "$TAG" release/*.zip --prerelease --latest=false --title "sws2-cs2match v${VERSION} (PR #${PR_NUMBER})" --notes-file release-notes.md --target "$HEAD_SHA"

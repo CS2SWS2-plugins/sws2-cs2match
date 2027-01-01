@@ -8,7 +8,7 @@ using Sws2Cs2Menus.Contracts;
 
 namespace Sws2Cs2Match.Services;
 
-internal sealed class QueueHud(ISwiftlyCore core, MatchQueue queue, bool testMode, Func<IMenuService?> menus, Func<IPlayer, bool> bound, Func<int, ControlHud?> railFor) : IDisposable
+internal sealed class QueueHud(ISwiftlyCore core, MatchQueue queue, bool testMode, Func<IMenuService?> menus, Func<IPlayer, bool> bound, Func<int, ControlHud?> railFor, Standing[]? results = null) : IDisposable
 {
     private const string Layout = "panorama/layout/custom_game/sws2cs2menus/menu.vxml_c";
     private const string HdLayout = "panorama/layout/custom_game/sws2cs2match/queue128.vxml_c";
@@ -110,7 +110,7 @@ internal sealed class QueueHud(ISwiftlyCore core, MatchQueue queue, bool testMod
         if (_stop.IsCancellationRequested) return;
         try
         {
-            for (int i = queue.Entries.Count - 1; i >= 0; i--)
+            for (int i = queue.Entries.Count - 1; results == null && i >= 0; i--)
             {
                 var entry = queue.Entries[i];
                 var player = core.PlayerManager.GetPlayer(entry.Slot);
@@ -175,7 +175,7 @@ internal sealed class QueueHud(ISwiftlyCore core, MatchQueue queue, bool testMod
                 selected.Show(slot, true, capture);
                 visible.Add(selected);
             }
-            foreach (var panel in visible) panel.Draw(queue, Profile, Portrait);
+            foreach (var panel in visible) panel.Draw(queue, Profile, Portrait, results);
         }
         catch (Exception ex)
         {
@@ -336,16 +336,21 @@ internal sealed class QueueHud(ISwiftlyCore core, MatchQueue queue, bool testMod
             Text("sw_vote_eyebrow", testMode ? "CS2KZ   /   测试模式" : "CS2KZ   /   比赛准备");
         }
 
-        public void Draw(MatchQueue queue, Func<Runner, KzProfile> profile, Func<Runner, Task<HudAvatar?>> portrait)
+        public void Draw(MatchQueue queue, Func<Runner, KzProfile> profile, Func<Runner, Task<HudAvatar?>> portrait, Standing[]? results)
         {
             bool painted = false;
             int count = queue.Entries.Count;
-            Text("sw_vote_title", $"{(queue.Locked ? "报名已锁定" : "比赛等待队列")}  ·  {count} 人  ·  {queue.Rules.Summary}");
+            if (results != null)
+            {
+                Text("sw_vote_eyebrow", $"CS2KZ   /   {queue.Rules.Summary}");
+                Text("sw_vote_title", $"比赛成绩  ·  {results.Count(r => r.Rank.HasValue)} / {count} 人完赛");
+            }
+            else Text("sw_vote_title", $"{(queue.Locked ? "报名已锁定" : "比赛等待队列")}  ·  {count} 人  ·  {queue.Rules.Summary}");
             Class("sw_root", "single-page", queue.Pages == 1);
             Class("sw_prev", "disabled", page == 0);
             Class("sw_next", "disabled", page == queue.Pages - 1);
             Text("sw_page", $"{page + 1} / {queue.Pages}");
-            Text("sw_footer", queue.Locked ? (queue.Pages > 1 ? "报名已锁定 · 长按 E 翻页" : "报名已锁定") : queue.Pages > 1 ? "长按 E 翻页 · !bl 报名" : "聊天输入 !bl 报名参赛");
+            Text("sw_footer", results != null ? (queue.Pages > 1 ? "长按 E 翻页" : "本场最终排名") : queue.Locked ? (queue.Pages > 1 ? "报名已锁定 · 长按 E 翻页" : "报名已锁定") : queue.Pages > 1 ? "长按 E 翻页 · !bl 报名" : "聊天输入 !bl 报名参赛");
             for (int i = 0; i < MatchQueue.PageSize; i++)
             {
                 int index = page * MatchQueue.PageSize + i;
@@ -354,12 +359,16 @@ internal sealed class QueueHud(ISwiftlyCore core, MatchQueue queue, bool testMod
                 if (index >= count) continue;
 
                 var entry = queue.Entries[index];
-                var data = profile(entry);
-                Text(row + "_text", $"{index + 1:00}   {entry.Name}");
+                var result = results?[index];
+                var data = result == null ? profile(entry) : KzProfile.Bot;
+                string place = result == null ? $"{index + 1:00}" : result.Rank?.ToString("00") ?? "—";
+                Text(row + "_text", $"{place}   {entry.Name}");
                 Text(row + "_comment", entry.Bot ? "模拟选手 · BOT" : $"SteamID64: {entry.SteamId}");
-                Text(row + "_ckz_badge", Badge("CKZ", data.Ckz));
-                Text(row + "_vnl_badge", Badge("VNL", data.Vnl));
-                Class(row + "_ckz_badge", "tier-green", true);
+                Text(row + "_ckz_badge", result?.Time ?? Badge("CKZ", data.Ckz));
+                Text(row + "_vnl_badge", result == null ? Badge("VNL", data.Vnl) : "");
+                Class(row + "_vnl_badge", "hidden", result != null);
+                Class(row + "_ckz_badge", "tier-green", result == null || result.Rank.HasValue);
+                Class(row + "_ckz_badge", "tier-amber", result != null && !result.Rank.HasValue);
                 Class(row + "_vnl_badge", "tier-amber", true);
                 Class(row + "_vote_stat", "hidden", true);
                 Class(row + "_vote_meta", "hidden", false);

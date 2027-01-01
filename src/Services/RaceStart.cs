@@ -24,7 +24,7 @@ internal readonly record struct StartPoint(Vector Origin, QAngle Angles)
     }
 }
 
-internal sealed class RaceStart(ISwiftlyCore core, StartPoint start, MatchQueue queue, Action aborted) : IDisposable
+internal sealed class RaceStart(ISwiftlyCore core, StartPoint start, MatchQueue queue, MatchTimer timer, Action aborted) : IDisposable
 {
     private sealed record Held(ulong Session, CHandle<CCSPlayerPawn> Pawn, MoveType_t Move, MoveType_t Actual);
     private readonly Dictionary<int, Held> _held = [];
@@ -34,6 +34,15 @@ internal sealed class RaceStart(ISwiftlyCore core, StartPoint start, MatchQueue 
     private int _lastSecond = -1;
     private bool _active;
     private StartZoneGuard? _guard;
+    public MatchResults? Results { get; private set; }
+
+    public void Collect()
+    {
+        if (Results == null) return;
+        foreach (var runner in queue.Entries)
+            Results.Record(runner, timer.Time(runner));
+    }
+
     public bool Running { get; private set; }
     public StartPoint Origin => start;
     public int Seconds => _lastSecond;
@@ -110,6 +119,8 @@ internal sealed class RaceStart(ISwiftlyCore core, StartPoint start, MatchQueue 
             int seconds = _clock.Seconds;
             if (phase == StartPhase.Go)
             {
+                timer.Reset();
+                Results = new MatchResults(queue.Entries);
                 _guard = new StartZoneGuard(core, queue);
                 _guard.Begin();
                 StopHolding();
@@ -213,5 +224,6 @@ internal sealed class RaceStart(ISwiftlyCore core, StartPoint start, MatchQueue 
         StopHolding();
         _guard?.Dispose();
         _guard = null;
+        timer.Dispose();
     }
 }

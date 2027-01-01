@@ -97,7 +97,10 @@ jobs:
       - name: Check ZIP metadata and plugin loading twice
         run: dotnet run --project tests/PackageChecks -c Release -- build/sws2-cs2match.zip
 
-      - name: Rename package
+      - name: Build Linux CS2KZ timer listener
+        run: bash native/build.sh
+
+      - name: Package Linux server files
         id: package
         env:
           VERSION: ${{ needs.version.outputs.version }}
@@ -106,7 +109,7 @@ jobs:
           SOURCE="build/sws2-cs2match.zip"
           TARGET="build/sws2-cs2match-v${VERSION}.zip"
           test -f "$SOURCE"
-          mv "$SOURCE" "$TARGET"
+          python3 native/package.py "$SOURCE" "$TARGET"
           echo "path=${TARGET}" >> "$GITHUB_OUTPUT"
 
       - name: Upload release package
@@ -160,7 +163,7 @@ jobs:
 
           ### Install
           Upgrading from a package with shared exports? Stop the server, move the old match directory outside plugins and install into a clean directory.
-          Extract the zip into \`csgo/addons/swiftlys2/plugins/\`. Load sws2-cs2menus and sws2-cs2admin first. The queue uses the sws2-cs2menus HUD layout.
+          Extract the zip into \`game/csgo/\`. Restart the Linux server and verify SWS2 Match Timer in meta list. Load sws2-cs2menus and sws2-cs2admin first. The queue uses the sws2-cs2menus HUD layout.
           EOF
           if [ -n "$COMPARE" ]; then printf '\n**Full Changelog**: %s\n' "$COMPARE" >> release-notes.md; fi
 
