@@ -75,7 +75,7 @@ internal sealed class QueueHud(ISwiftlyCore core, MatchQueue queue, bool testMod
     {
         if (args.Key != KeyKind.E || Current(args.PlayerId) is not { } cursor) return;
         var player = core.PlayerManager.GetPlayer(args.PlayerId)!;
-        cursor.SetKey(args.Pressed && queue.Pages > 1 && !bound(player) && !Hidden(player), Environment.TickCount64);
+        cursor.SetKey(args.Pressed && cursor.Interactive(queue.Pages) && !bound(player) && !Hidden(player), Environment.TickCount64);
         if (!args.Pressed)
             foreach (var panel in _panels) panel.Release(args.PlayerId);
     }
@@ -91,15 +91,24 @@ internal sealed class QueueHud(ISwiftlyCore core, MatchQueue queue, bool testMod
 
     private void Clicked(IOnCustomHudClickedEvent args)
     {
-        if (args.ButtonId is not ("sw_prev" or "sw_next") || !Ready ||
+        if (args.ButtonId is not ("sw_prev" or "sw_next" or "sw_close") || !Ready ||
             Current(args.PlayerId) is not { } cursor || cursor.Page >= _panels.Count ||
             args.CustomHudLayout is not { IsValidEntity: true } clicked ||
             _panels[cursor.Page].Entity.Index != clicked.Index ||
             Hidden(core.PlayerManager.GetPlayer(args.PlayerId)!)) return;
+        if (args.ButtonId == "sw_close" && results == null) return;
         if (railFor(args.PlayerId) != null)
             NavigateFromRail(args.PlayerId, args.ButtonId);
         else if (_panels[cursor.Page].Active(args.PlayerId))
+        {
             cursor.Click(args.ButtonId, queue.Pages, Environment.TickCount64);
+            if (cursor.Dismissed)
+            {
+                var panel = _panels[cursor.Page];
+                panel.Release(args.PlayerId);
+                panel.Show(args.PlayerId, false, false);
+            }
+        }
     }
 
     private bool Mounted(string path) => core.GameFileSystem.FileExists(path, "GAME") ||
@@ -153,7 +162,7 @@ internal sealed class QueueHud(ISwiftlyCore core, MatchQueue queue, bool testMod
             {
                 var panel = new PagePanel(core.EntitySystem.CreateEntity<CCSCustomHudLayout>(), _panels.Count);
                 _panels.Add(panel);
-                panel.Create(testMode, _hd);
+                panel.Create(testMode, _hd, results != null);
             }
 
             var visible = new HashSet<PagePanel>();
@@ -164,9 +173,9 @@ internal sealed class QueueHud(ISwiftlyCore core, MatchQueue queue, bool testMod
                 if (!_viewers.TryGetValue(slot, out var cursor) || cursor.Session != player.SessionId)
                 {
                     foreach (var panel in _panels) panel.Forget(slot);
-                    _viewers[slot] = cursor = new QueueCursor(player.SessionId);
+                    _viewers[slot] = cursor = new QueueCursor(player.SessionId, results != null);
                 }
-                bool hidden = Hidden(player);
+                bool hidden = cursor.Dismissed || Hidden(player);
                 bool capture = cursor.Refresh(queue.Pages, hidden || bound(player), now);
                 var selected = _panels[cursor.Page];
                 foreach (var panel in _panels)
@@ -314,7 +323,7 @@ internal sealed class QueueHud(ISwiftlyCore core, MatchQueue queue, bool testMod
             _states.Remove(slot);
         }
 
-        public void Create(bool testMode, bool hd)
+        public void Create(bool testMode, bool hd, bool showClose)
         {
             using var keys = new CEntityKeyValues();
             _compact = !hd;
@@ -325,12 +334,14 @@ internal sealed class QueueHud(ISwiftlyCore core, MatchQueue queue, bool testMod
             entity.SetInputCaptureEnabled(false);
             Class("sw_root", "map-vote", true);
             Class("sw_root", "hidden", false);
+            Class("sw_close", "hidden", !showClose);
+            if (showClose) Text("sw_close_text", "×");
             Text("sw_prev_text", "‹");
             Text("sw_next_text", "›");
             Class("sw_vote_heading", "hidden", false);
             if (!hd)
             {
-                foreach (var id in new[] { "sw_vote_timer_box", "sw_keep", "sw_sidebar", "sw_close", "sw_home", "sw_back" })
+                foreach (var id in new[] { "sw_vote_timer_box", "sw_keep", "sw_sidebar", "sw_home", "sw_back" })
                     Class(id, "hidden", true);
             }
             Text("sw_vote_eyebrow", testMode ? "CS2KZ   /   测试模式" : "CS2KZ   /   比赛准备");
@@ -350,7 +361,7 @@ internal sealed class QueueHud(ISwiftlyCore core, MatchQueue queue, bool testMod
             Class("sw_prev", "disabled", page == 0);
             Class("sw_next", "disabled", page == queue.Pages - 1);
             Text("sw_page", $"{page + 1} / {queue.Pages}");
-            Text("sw_footer", results != null ? (queue.Pages > 1 ? "长按 E 翻页" : "本场最终排名") : queue.Locked ? (queue.Pages > 1 ? "报名已锁定 · 长按 E 翻页" : "报名已锁定") : queue.Pages > 1 ? "长按 E 翻页 · !bl 报名" : "聊天输入 !bl 报名参赛");
+            Text("sw_footer", results != null ? (queue.Pages > 1 ? "长按 E 翻页或关闭" : "长按 E 点击右上角 × 关闭") : queue.Locked ? (queue.Pages > 1 ? "报名已锁定 · 长按 E 翻页" : "报名已锁定") : queue.Pages > 1 ? "长按 E 翻页 · !bl 报名" : "聊天输入 !bl 报名参赛");
             for (int i = 0; i < MatchQueue.PageSize; i++)
             {
                 int index = page * MatchQueue.PageSize + i;

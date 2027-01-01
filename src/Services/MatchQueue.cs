@@ -45,11 +45,14 @@ internal sealed class MatchQueue
     public void Rename(int index, string name) => _entries[index] = _entries[index] with { Name = name };
 }
 
-internal sealed class QueueCursor(ulong session)
+internal sealed class QueueCursor(ulong session, bool results = false)
 {
     public ulong Session { get; } = session;
     public int Page { get; private set; }
+    public bool Dismissed { get; private set; }
     private long? _pressedAt;
+
+    public bool Interactive(int pages) => !Dismissed && (results || pages > 1);
 
     public void SetKey(bool down, long now)
     {
@@ -60,13 +63,19 @@ internal sealed class QueueCursor(ulong session)
     public bool Refresh(int pages, bool hidden, long now)
     {
         Page = Math.Min(Page, pages - 1);
-        if (hidden || pages == 1) _pressedAt = null;
+        if (hidden || !Interactive(pages)) _pressedAt = null;
         return _pressedAt is long start && now - start >= 200;
     }
 
     public void Click(string button, int pages, long now)
     {
         if (!Refresh(pages, false, now)) return;
+        if (button == "sw_close" && results)
+        {
+            Dismissed = true;
+            _pressedAt = null;
+            return;
+        }
         Navigate(button, pages);
     }
 

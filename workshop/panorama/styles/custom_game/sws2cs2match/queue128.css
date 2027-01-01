@@ -26,3 +26,6 @@
 .map-vote .page-btn { width: 36px; height: 30px; }
 .map-vote .page-text { width: 52px; }
 .map-vote .vote-key { margin-right: 6px; }
+.map-vote .close-btn { width: 32px; height: 32px; background-color: #ffffff0e; }
+.map-vote .close-btn:hover { background-color: #ff89893d; }
+.map-vote .close-btn Label { font-size: 22px; color: #edf3fa; }

@@ -12,6 +12,9 @@
             <Label id="sw_vote_eyebrow" class="vote-eyebrow" hittest="false" text="{s:sw_vote_eyebrow}" />
             <Label id="sw_vote_title" class="vote-title" hittest="false" text="{s:sw_vote_title}" />
           </Panel>
+          <Button id="sw_close" class="close-btn hidden">
+            <Label id="sw_close_text" text="{s:sw_close_text}" hittest="false" />
+          </Button>
         </Panel>
         <Panel class="content" hittest="false">
           <Panel id="sw_item0" class="item hidden" hittest="false">

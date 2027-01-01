@@ -15,6 +15,9 @@ try
     var layout = System.Xml.Linq.XDocument.Load(Path.Combine(panorama, "layout/custom_game/sws2cs2match/queue128.xml"));
     var labels = layout.Descendants("Label").Where(x => x.Attribute("id") != null)
         .ToDictionary(x => (string)x.Attribute("id")!, x => (string?)x.Attribute("text"));
+    if (layout.Descendants("Button").Single(x => (string?)x.Attribute("id") == "sw_close")
+        .Element("Label")?.Attribute("id")?.Value != "sw_close_text" || labels["sw_close_text"] != "{s:sw_close_text}")
+        throw new InvalidDataException("Missing result close button.");
     for (int slot = 0; slot < 5; slot++)
         for (int mask = 0; mask < 32; mask++)
             for (int row = 0; row < 8; row++)

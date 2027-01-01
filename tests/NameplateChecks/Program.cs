@@ -162,6 +162,26 @@ if (!race.Complete || race.Rank().Length != 6 || new MatchResults([]).Complete)
     throw new Exception("Automatic completion failed.");
 Console.WriteLine("Final rankings, first finish, ties and DNF passed.");
 
+foreach (int pages in new[] { 1, 3 })
+{
+    var resultsViewer = new QueueCursor(11, true);
+    var otherViewer = new QueueCursor(12, true);
+    resultsViewer.SetKey(true, 0);
+    resultsViewer.Click("sw_close", pages, 199);
+    if (resultsViewer.Dismissed || !resultsViewer.Refresh(pages, false, 200))
+        throw new Exception("Results must allow a long press even on one page.");
+    resultsViewer.Click("sw_close", pages, 201);
+    resultsViewer.SetKey(true, 300);
+    if (!resultsViewer.Dismissed || resultsViewer.Refresh(pages, false, 600) ||
+        otherViewer.Dismissed || new QueueCursor(11, true).Dismissed)
+        throw new Exception("Closing results must only affect this viewer and round.");
+}
+var signup = new QueueCursor(15);
+signup.SetKey(true, 0);
+signup.Click("sw_close", 2, 300);
+if (signup.Dismissed) throw new Exception("Registration cannot be dismissed.");
+Console.WriteLine("Individual result dismissal checks passed.");
+
 var viewer = new QueueCursor(100);
 var spectator = new QueueCursor(101);
 viewer.SetKey(true, 100);
